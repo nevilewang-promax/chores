@@ -1,0 +1,224 @@
+import {StrictMode,useCallback,useEffect,useRef,useState} from 'react'
+import type {FormEvent} from 'react'
+import {createRoot} from 'react-dom/client'
+import type {Session} from '@supabase/supabase-js'
+import {api,auth,errorText} from './api'
+import type {Action, HomeState} from './api'
+import {Family} from './Family'
+import {LivingRoom,Stats} from './LivingRoom'
+import {Scene} from './Scene'
+import {Tasks} from './Tasks'
+import './styles.css'
+
+type Tab = 'tasks'|'family'|'living'|'stats'|'profile'
+const tabs: {id:Tab; label:string; icon:string}[] = [
+  {id:'tasks',label:'家务',icon:'☷'}, {id:'family',label:'计划',icon:'□'},
+  {id:'living',label:'客厅',icon:'⌂'}, {id:'stats',label:'记录',icon:'▥'}, {id:'profile',label:'我的',icon:'○'},
+]
+
+function AuthForm() {
+  const [signup,setSignup] = useState(false)
+  const [notice,setNotice] = useState('')
+  const [error,setError] = useState('')
+  const [busy,setBusy] = useState(false)
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!auth) return
+    const form = new FormData(event.currentTarget)
+    const email = String(form.get('email')).trim()
+    const password = String(form.get('password'))
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      if (signup) {
+        const {data,error} = await auth.signUp({email,password,options:{data:{name:String(form.get('name')).trim()}}})
+        if (error) throw error
+        if (!data.session) setNotice('请打开邮件中的确认链接，然后回来登录。')
+      } else {
+        const {error} = await auth.signInWithPassword({email,password})
+        if (error) throw error
+      }
+    } catch (error) {
+      setError(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <main className="welcome">
+    <h1>家务小屋</h1>
+    <Scene placements={{plant:'small-plant',wall:'wall-print',floor:'rug'}}/>
+    <form className="panel stack" onSubmit={submit}>
+      <h2>{signup?'创建账号':'登录'}</h2>
+      {!auth && <p className="error" role="alert">登录服务尚未配置。</p>}
+      {signup && <label>昵称<input name="name" autoComplete="nickname" required maxLength={60}/></label>}
+      <label>邮箱<input name="email" type="email" autoComplete="email" required/></label>
+      <label>密码<input name="password" type="password" minLength={signup ? 6 : undefined} autoComplete={signup?'new-password':'current-password'} required/></label>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button disabled={busy||!auth}>{signup?'注册':'登录'}</button>
+      <button type="button" className="text-button" disabled={busy} onClick={()=>{setSignup(!signup);setNotice('');setError('')}}>{signup?'已有账号，去登录':'创建账号'}</button>
+    </form>
+  </main>
+}
+
+function Setup({run,busy}:{run:Action;busy:boolean}) {
+  const [create,setCreate] = useState(true)
+  const [value,setValue] = useState('')
+  return <>
+    <header className="page-head"><p className="eyebrow">家务小屋</p><h1>设置家庭</h1></header>
+    <Scene placements={{plant:'small-plant'}}/>
+    <section className="panel stack">
+      <div className="segmented">
+        <button aria-pressed={create} onClick={()=>{setCreate(true);setValue('')}}>创建家庭</button>
+        <button aria-pressed={!create} onClick={()=>{setCreate(false);setValue('')}}>加入家庭</button>
+      </div>
+      <form className="stack" onSubmit={event=>{
+        event.preventDefault()
+        if (!value.trim()) return
+        void (create ? run('/api/household',{name:value.trim()}) : run('/api/join',{code:value.trim()}))
+      }}>
+        <label>{create?'家庭名称':'邀请码'}<input value={value} required onChange={event=>setValue(event.target.value)} autoCapitalize={create?'sentences':'characters'}/></label>
+        <button disabled={busy}>{create?'创建':'加入'}</button>
+      </form>
+      <button type="button" className="text-button" onClick={()=>void auth?.signOut()}>退出登录</button>
+    </section>
+  </>
+}
+
+function Profile({state,run,busy,invite,email}:{state:HomeState;run:Action;busy:boolean;invite:string;email?:string}) {
+  const [coupon,setCoupon] = useState('')
+  const [copied,setCopied] = useState(false)
+  return <>
+    <header className="page-head"><p className="eyebrow">我的账号</p><h1>{state.profile.name}</h1><p className="muted">{email}</p></header>
+    <section className="panel stack">
+      <div className="section-head"><h2>家庭邀请</h2><span className="muted">{state.household?.name}</span></div>
+      {invite && <div className="inline-form"><output className="invite-code">{invite}</output>
+        <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(invite);setCopied(true)}catch{setCopied(false)}}}>{copied?'已复制':'复制'}</button>
+      </div>}
+      <button className="secondary" disabled={busy} onClick={()=>{setCopied(false);void run('/api/invite',{})}}>{invite?'生成新邀请码':'生成邀请码'}</button>
+    </section>
+    <section className="panel stack">
+      <div className="section-head"><h2>兑换券</h2><span className="balance">◈ {state.profile.balance} 点</span></div>
+      <form className="inline-form" onSubmit={async event=>{
+        event.preventDefault()
+        if (coupon.trim() && await run('/api/redeem',{code:coupon.trim()})) setCoupon('')
+      }}>
+        <label>兑换码<input value={coupon} onChange={event=>setCoupon(event.target.value)} required autoCapitalize="characters"/></label>
+        <button disabled={busy}>兑换</button>
+      </form>
+    </section>
+    <button className="secondary" onClick={()=>void auth?.signOut()}>退出登录</button>
+  </>
+}
+
+function Home({session}:{session:Session}) {
+  const [state,setState] = useState<HomeState|null>(null)
+  const [tab,setTab] = useState<Tab>('tasks')
+  const [invite,setInvite] = useState('')
+  const [error,setError] = useState('')
+  const [notice,setNotice] = useState('')
+  const [busy,setBusy] = useState(false)
+  const busyRef = useRef(false)
+  const revision = useRef(0)
+  const token = session.access_token
+  const refresh = useCallback(async (background=false, afterMutation=false)=>{
+    if (busyRef.current && background && !afterMutation) return
+    const current = ++revision.current
+    try {
+      const updated = await api<HomeState>(token,'/api/state')
+      if (current===revision.current) setState({
+        ...updated,
+        members:updated.members || [],
+        rooms:updated.rooms || [],
+        templates:updated.templates || [],
+        tasks:updated.tasks || [],
+        items:updated.items || [],
+        placements:updated.placements || {},
+      })
+    } catch (error) {
+      if (current===revision.current && !background) setError(errorText(error))
+    }
+  },[token])
+
+  useEffect(()=>{
+    void refresh()
+    const onVisible = ()=>{if(document.visibilityState==='visible') void refresh(true)}
+    document.addEventListener('visibilitychange',onVisible)
+    const timer = window.setInterval(onVisible,30_000)
+    return ()=>{
+      revision.current++
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange',onVisible)
+    }
+  },[refresh])
+
+  const run:Action = async (path,data,method='POST')=>{
+    if (busyRef.current) return false
+    busyRef.current = true
+    ++revision.current
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api<{inviteCode?:string}|null>(token,path,method,data)
+      if (result?.inviteCode) {
+        setInvite(result.inviteCode)
+        if (path==='/api/household') setTab('profile')
+      }
+      await refresh()
+      if (path==='/api/redeem') setNotice('兑换成功。')
+      return true
+    } catch (error) {
+      setError(errorText(error))
+      await refresh(true,true)
+      return false
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+  function navigate(next:Tab) {
+    setTab(next)
+    setError('')
+    setNotice('')
+    window.scrollTo(0,0)
+  }
+  return <>
+    <main className="app-content">
+      {error && <div className="feedback error" role="alert">{error}<button className="text-button" onClick={()=>setError('')}>关闭</button></div>}
+      {notice && <div className="feedback" role="status">{notice}<button className="text-button" onClick={()=>setNotice('')}>关闭</button></div>}
+      {!state ? <div className="panel stack">
+        <p>{error?'无法加载家庭数据。':'正在加载家庭数据…'}</p>
+        {!!error && <button className="secondary" onClick={()=>{setError('');void refresh()}}>重试</button>}
+      </div> : !state.household ? <Setup run={run} busy={busy}/> : <>
+        {tab==='tasks' && <Tasks state={state} run={run} busy={busy} error={error}/>}
+        {tab==='family' && <Family state={state} run={run} busy={busy}/>}
+        {tab==='living' && <LivingRoom state={state} run={run} busy={busy}/>}
+        {tab==='stats' && <Stats state={state}/>}
+        {tab==='profile' && <Profile state={state} run={run} busy={busy} invite={invite} email={session.user.email}/>}
+      </>}
+    </main>
+    {state?.household && <nav className="nav-shell" aria-label="主要导航"><div className="nav">
+      {tabs.map(item=><button type="button" key={item.id} aria-current={tab===item.id?'page':undefined} onClick={()=>navigate(item.id)}>
+        <span aria-hidden="true">{item.icon}</span>{item.label}
+      </button>)}
+    </div></nav>}
+  </>
+}
+
+function App() {
+  const [session,setSession] = useState<Session|null|undefined>(auth?undefined:null)
+  useEffect(()=>{
+    if (!auth) return
+    const {data} = auth.onAuthStateChange((_event,current)=>setSession(current))
+    return ()=>data.subscription.unsubscribe()
+  },[])
+  if (session===undefined) return <main className="welcome"><p role="status">正在加载家务小屋…</p></main>
+  return session ? <Home key={session.user.id} session={session}/> : <AuthForm/>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('Service worker registration failed',error))
+}

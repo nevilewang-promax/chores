@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+const baseURL = process.env.CHORES_API_URL || "http://localhost:8080";
+const tokenA = process.env.CHORES_TOKEN_A;
+const tokenB = process.env.CHORES_TOKEN_B;
+const couponCode = process.env.CHORES_TEST_COUPON_CODE || "COZYHOME500";
+const couponValue = Number(process.env.CHORES_TEST_COUPON_VALUE || 500);
+
+async function request(path, { token, method = "GET", data, key, expected = "ok" } = {}) {
+  const headers = { Accept: "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  if (data !== undefined) headers["Content-Type"] = "application/json";
+  if (key) headers["Idempotency-Key"] = key;
+  const response = await fetch(new URL("/api" + path, baseURL), {
+    method,
+    headers,
+    body: data === undefined ? undefined : JSON.stringify(data),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const content = await response.text();
+  let body;
+  if (content) {
+    assert.match(response.headers.get("content-type") || "", /application\/json/,
+      method + " " + path + " returned non-JSON, HTTP " + response.status);
+    body = JSON.parse(content);
+  }
+  const label = method + " " + path + " returned HTTP " + response.status;
+  if (expected === "ok") assert.ok(response.ok, label);
+  if (expected === "denied") assert.ok([403, 404].includes(response.status), label);
+  if (expected === "unauthorized") assert.equal(response.status, 401, label);
+  if (typeof expected === "number") assert.equal(response.status, expected, label);
+  if (!response.ok) {
+    assert.ok(response.status < 500, label);
+    assert.equal(typeof body?.error, "string", label + " without a JSON error");
+  }
+  return { ok: response.ok, body, status: response.status };
+}
+
+function client(token) {
+  return {
+    async state() { return (await request("/state", { token })).body; },
+    async send(path, data, { method = "POST", expected = "ok", key } = {}) {
+      return request(path, { token, data, method, expected, key });
+    },
+  };
+}
+
+function find(list, key, value) {
+  const entry = list.find((candidate) => candidate[key] === value);
+  assert.ok(entry, "Missing " + key + "=" + value);
+  return entry;
+}
+
+async function run() {
+  await request("/state", { expected: "unauthorized" });
+  await request("/state", { token: "invalid-token", expected: "unauthorized" });
+  await request("/household", { method: "POST", data: { name: "Anonymous" }, expected: "unauthorized" });
+  console.log("PASS missing and invalid credentials");
+  if (!tokenA && !tokenB) {
+    console.log("Skipping write scenarios. Provide two fresh disposable profiles to run them.");
+    return;
+  }
+  assert.ok(tokenA && tokenB && tokenA !== tokenB, "Set two different CHORES_TOKEN_* values.");
+  assert.ok(Number.isSafeInteger(couponValue) && couponValue > 0,
+    "Set CHORES_TEST_COUPON_VALUE to a positive integer.");
+
+  const a = client(tokenA);
+  const b = client(tokenB);
+  const [beforeA, beforeB] = await Promise.all([a.state(), b.state()]);
+  assert.ok(beforeA.household === null && beforeB.household === null,
+    "Both profiles must be fresh and outside any household.");
+  assert.ok(beforeA.profile.id && beforeB.profile.id);
+  assert.notEqual(beforeA.profile.id, beforeB.profile.id);
+  const marker = Date.now().toString(36);
+  const householdName = "QA " + marker;
+  const roomName = "Kitchen " + marker;
+  const templateTitle = "Wipe counter " + marker;
+  const raceTitle = "Wipe counter again " + marker;
+  const dueDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const { body: created } = await a.send("/household", { name: householdName });
+  assert.ok(created.inviteCode);
+  await a.send("/rooms", { name: roomName });
+  const room = find((await a.state()).rooms, "name", roomName);
+  await a.send("/templates", { roomId: room.id, title: templateTitle, estimate: 10 });
+  const template = find((await a.state()).templates, "title", templateTitle);
+  const taskBatch = {
+    tasks: [
+      { title: templateTitle, estimate: 10, dueDate, templateId: template.id },
+      { title: raceTitle, estimate: 10, dueDate, templateId: template.id },
+    ],
+  };
+  const publishKey = randomUUID();
+  const [published, replayed] = await Promise.all([
+    a.send("/tasks", taskBatch, { key: publishKey }),
+    a.send("/tasks", taskBatch, { key: publishKey }),
+  ]);
+  assert.deepEqual(published.body, replayed.body);
+  await a.send("/tasks", { tasks: [taskBatch.tasks[0]] }, { key: publishKey, expected: 409 });
+  const beforeJoin = await a.state();
+  assert.equal(beforeJoin.tasks.length, 2, "A retried task batch must only be published once");
+  const task = find(beforeJoin.tasks, "title", templateTitle);
+  const raceTask = find(beforeJoin.tasks, "title", raceTitle);
+  assert.equal(beforeJoin.household.name, householdName);
+  assert.equal(task.creatorId, beforeA.profile.id);
+  assert.equal(task.dueDate, dueDate);
+  assert.equal(task.status, "open");
+  assert.equal((await b.state()).household, null);
+  await b.send("/rooms/" + room.id, { name: "Cross-household write" },
+    { method: "PATCH", expected: "denied" });
+  await b.send("/tasks/" + task.id + "/claim", {}, { expected: "denied" });
+  assert.equal(find((await a.state()).rooms, "id", room.id).name, roomName);
+  const { body: invitation } = await a.send("/invite", {});
+  assert.ok(invitation.inviteCode);
+  await b.send("/join", { code: invitation.inviteCode });
+  const joined = await b.state();
+  assert.equal(joined.household.id, beforeJoin.household.id);
+  assert.equal(find(joined.members, "id", beforeA.profile.id).id, beforeA.profile.id);
+  assert.equal(find(joined.tasks, "id", task.id).status, "open");
+  console.log("PASS household creation, private writes and invitation");
+  console.log("PASS concurrent task publishing retry and conflicting key reuse");
+
+  const changedTitle = "Clean countertop " + marker;
+  await a.send("/templates/" + template.id, { roomId: room.id, title: changedTitle, estimate: 25 },
+    { method: "PATCH" });
+  const edited = await b.state();
+  assert.equal(find(edited.templates, "id", template.id).title, changedTitle);
+  await a.send("/templates/" + template.id, undefined, { method: "DELETE" });
+  const snapshot = await b.state();
+  assert.ok(!snapshot.templates.some((entry) => entry.id === template.id));
+  assert.equal(find(snapshot.tasks, "id", task.id).title, templateTitle);
+  assert.equal(find(snapshot.tasks, "id", task.id).estimate, 10);
+  assert.equal(find(snapshot.tasks, "id", raceTask.id).title, raceTitle);
+  console.log("PASS created tasks retain their template snapshot");
+
+  const taskPath = "/tasks/" + task.id;
+  await b.send(taskPath + "/claim", {});
+  const claimed = find((await a.state()).tasks, "id", task.id);
+  assert.equal(claimed.status, "claimed");
+  assert.equal(claimed.assigneeId, beforeB.profile.id);
+  await b.send(taskPath + "/release", {});
+  assert.equal(find((await a.state()).tasks, "id", task.id).status, "open");
+  await b.send(taskPath + "/claim", {});
+  const [startA, startB] = await Promise.all([a.state(), b.state()]);
+  const results = await Promise.all([
+    b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" }),
+    b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" }),
+  ]);
+  assert.ok(results.some((entry) => entry.ok), "At least one completion must succeed");
+  await b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" });
+  const [endA, endB] = await Promise.all([a.state(), b.state()]);
+  const done = find(endA.tasks, "id", task.id);
+  assert.equal(done.status, "completed");
+  assert.equal(done.minutes, 12);
+  assert.equal(endA.profile.balance, startA.profile.balance + 1);
+  assert.equal(endB.profile.balance, startB.profile.balance + 12);
+  assert.equal(find(endA.members, "id", beforeB.profile.id).minutes,
+    find(startA.members, "id", beforeB.profile.id).minutes + 12);
+  console.log("PASS claim, release and exactly-once completion rewards");
+
+  const racePath = "/tasks/" + raceTask.id + "/claim";
+  const [aClaim, bClaim] = await Promise.all([
+    a.send(racePath, {}, { expected: "settled" }),
+    b.send(racePath, {}, { expected: "settled" }),
+  ]);
+  assert.notEqual(aClaim.ok, bClaim.ok, "Exactly one distinct member wins a claim race");
+  assert.equal(aClaim.ok ? bClaim.status : aClaim.status, 409);
+  assert.equal(find((await b.state()).tasks, "id", raceTask.id).assigneeId,
+    aClaim.ok ? beforeA.profile.id : beforeB.profile.id);
+  console.log("PASS concurrent claim has one winner");
+
+  const secondPath = "/tasks/" + raceTask.id;
+  if (bClaim.ok) {
+    await b.send(secondPath + "/release", {});
+    await a.send(secondPath + "/claim", {});
+  }
+  await a.send(secondPath + "/complete", { minutes: 4 });
+  const ownAfter = await a.state();
+  assert.equal(ownAfter.profile.balance, endA.profile.balance + 5);
+  assert.equal(find(ownAfter.members, "id", beforeA.profile.id).minutes,
+    find(endA.members, "id", beforeA.profile.id).minutes + 4);
+  const unaffordableItem = ownAfter.items.find((entry) => !entry.owned && entry.price > ownAfter.profile.balance);
+  assert.ok(unaffordableItem, "Expected at least one decoration outside the fresh profile's budget");
+  await a.send("/purchase", { itemId: unaffordableItem.id }, { expected: 409 });
+  await a.send("/place", { itemId: unaffordableItem.id }, { expected: 400 });
+  const unchanged = await a.state();
+  assert.equal(unchanged.profile.balance, ownAfter.profile.balance);
+  assert.equal(find(unchanged.items, "id", unaffordableItem.id).owned, false);
+  assert.equal(unchanged.placements[unaffordableItem.slot], undefined);
+  console.log("PASS own-task combined rewards and no partial purchase on insufficient funds");
+
+  const redemptions = await Promise.all([
+    a.send("/redeem", { code: couponCode }, { expected: "settled" }),
+    a.send("/redeem", { code: couponCode }, { expected: "settled" }),
+  ]);
+  assert.ok(redemptions.some((entry) => entry.ok), "At least one coupon redemption must succeed");
+  const funded = await a.state();
+  assert.equal(funded.profile.balance, ownAfter.profile.balance + couponValue);
+  const item = funded.items.find((entry) => !entry.owned && entry.price <= funded.profile.balance);
+  assert.ok(item, "Expected at least one affordable unowned decoration");
+  await a.send("/purchase", { itemId: item.id });
+  await a.send("/purchase", { itemId: item.id }, { expected: "settled" });
+  const purchased = await a.state();
+  assert.equal(purchased.profile.balance, funded.profile.balance - item.price);
+  assert.equal(find(purchased.items, "id", item.id).owned, true);
+  await a.send("/place", { itemId: item.id });
+  assert.equal((await a.state()).placements[item.slot], item.id);
+  console.log("PASS coupon, single charge and room decoration placement");
+  console.log("PASS live API scenarios for " + householdName);
+}
+
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

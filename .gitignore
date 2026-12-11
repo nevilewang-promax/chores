@@ -1,0 +1,10 @@
+/web/node_modules/
+/web/dist/
+/tests/node_modules/
+/server/chores
+/server/chores.exe
+*.env
+.env.*
+!.env.example
+*.log
+/.local/
