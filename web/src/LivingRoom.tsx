@@ -1,17 +1,22 @@
 import {useState} from 'react'
 import type {Action, HomeState} from './api'
 import {Furniture, itemName, Scene, slotNames} from './Scene'
+import {Sheet} from './Sheet'
 
-export function LivingRoom({state,run,busy}:{state:HomeState;run:Action;busy:boolean}) {
+export function LivingRoom({state,run,busy,error}:{state:HomeState;run:Action;busy:boolean;error:string}) {
+  const [shop,setShop] = useState(false)
   const [owned,setOwned] = useState(false)
   const [slot,setSlot] = useState('')
   const slots = [...new Set(state.items.map(item=>item.slot))]
   const items = state.items.filter(item=>(!owned || item.owned) && (!slot || item.slot===slot))
   return <>
-    <header className="page-head"><p className="eyebrow">{state.household?.name}</p><h1>共享客厅</h1></header>
-    <Scene placements={state.placements}/>
-    <section>
-      <div className="section-head"><h2>家具</h2><span className="balance">◈ {state.profile.balance} 点</span></div>
+    <div className="room-stage">
+      <Scene placements={state.placements}/>
+      <button type="button" className="room-shop" onClick={()=>setShop(true)}>✦ 商店</button>
+    </div>
+    {shop && <Sheet label="家具商店" close={()=>setShop(false)}>
+      <p className="balance">◈ {state.profile.balance} 币</p>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="inventory-controls">
         <div className="segmented" aria-label="家具视图">
           <button aria-pressed={!owned} onClick={()=>setOwned(false)}>商店</button><button aria-pressed={owned} onClick={()=>setOwned(true)}>已拥有</button>
@@ -30,7 +35,7 @@ export function LivingRoom({state,run,busy}:{state:HomeState;run:Action;busy:boo
           </div>
         </li>
       })}</ul> : <p className="empty">这个分类暂无家具。</p>}
-    </section>
+    </Sheet>}
   </>
 }
 
@@ -39,7 +44,6 @@ export function Stats({state}:{state:HomeState}) {
   const members = [...state.members].sort((a,b)=>b.minutes-a.minutes)
   const longest = Math.max(1,...members.map(member=>member.minutes))
   return <>
-    <header className="page-head"><p className="eyebrow">{state.household?.name}</p><h1>家庭记录</h1></header>
     <section className="panel stack"><h2>本周家务时间</h2>
       {members.length ? <ul className="stats">{members.map(member=><li key={member.id}>
         <div><strong>{member.name}</strong><span>{member.minutes} 分钟</span></div>

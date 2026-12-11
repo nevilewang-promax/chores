@@ -1,15 +1,11 @@
 import {useState} from 'react'
 import type {FormEvent} from 'react'
-import {today} from './api'
 import type {Action, HomeState, Template} from './api'
 
-type TaskDraft = {title:string; estimate:number; dueDate:string; templateId?:string}
 
 export function Family({state,run,busy}:{state:HomeState;run:Action;busy:boolean}) {
   const [roomName,setRoomName] = useState('')
   const [newTemplate,setNewTemplate] = useState({roomId:'',title:'',estimate:'15'})
-  const [drafts,setDrafts] = useState<TaskDraft[]>([])
-  const [custom,setCustom] = useState({title:'',estimate:'15',dueDate:today()})
   const [roomEdit,setRoomEdit] = useState<{id:string;name:string}|null>(null)
   const [editTemplate,setEditTemplate] = useState<Template|null>(null)
   const [deleteTarget,setDeleteTarget] = useState<{path:string;label:string}|null>(null)
@@ -28,33 +24,6 @@ export function Family({state,run,busy}:{state:HomeState;run:Action;busy:boolean
 
   return <>
     <header className="page-head"><p className="eyebrow">{state.household?.name}</p><h1>家庭计划</h1></header>
-    <section className="panel stack">
-      <h2>批量发布</h2>
-      {!!state.templates.length && <div className="chips">{state.templates.map(template=><button
-        type="button" className="secondary" key={template.id} onClick={()=>setDrafts([...drafts,{title:template.title,estimate:template.estimate,dueDate:today(),templateId:template.id}])}>＋ {template.title}</button>)}</div>}
-      <form className="form-grid" onSubmit={event=>{
-        event.preventDefault()
-        if (!custom.title.trim()) return
-        setDrafts([...drafts,{...custom,title:custom.title.trim(),estimate:Number(custom.estimate)}])
-        setCustom({...custom,title:''})
-      }}>
-        <label>家务名称<input required value={custom.title} onChange={event=>setCustom({...custom,title:event.target.value})}/></label>
-        <label>预计分钟<input required type="number" min="1" value={custom.estimate} onChange={event=>setCustom({...custom,estimate:event.target.value})}/></label>
-        <label>日期<input required type="date" value={custom.dueDate} onChange={event=>setCustom({...custom,dueDate:event.target.value})}/></label>
-        <button className="secondary">加入待发布</button>
-      </form>
-      {!!drafts.length && <form className="stack" onSubmit={async event=>{
-        event.preventDefault()
-        if (await run('/api/tasks',{tasks:drafts})) setDrafts([])
-      }}>
-        <ul className="rows">{drafts.map((draft,index)=><li key={index}>
-          <div><strong>{draft.title}</strong><p className="muted">{draft.estimate} 分钟</p></div>
-          <input type="date" aria-label={draft.title+'的截止日期'} required value={draft.dueDate} onChange={event=>setDrafts(drafts.map((item,itemIndex)=>itemIndex===index?{...item,dueDate:event.target.value}:item))}/>
-          <button type="button" className="text-button" onClick={()=>setDrafts(drafts.filter((_,itemIndex)=>index!==itemIndex))}>移除</button>
-        </li>)}</ul>
-        <button disabled={busy}>发布 {drafts.length} 项家务</button>
-      </form>}
-    </section>
     <section className="panel stack">
       <h2>房间</h2>
       <form className="inline-form" onSubmit={addRoom}>

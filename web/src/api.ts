@@ -1,8 +1,8 @@
 import {createClient} from '@supabase/supabase-js'
 
-export type Task = {id:string; title:string; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; assigneeId:string|null; minutes:number|null}
+export type Task = {id:string; title:string; description:string; icon:string; roomId:string|null; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; assigneeId:string|null; minutes:number|null}
 export type Room = {id:string; name:string}
-export type Template = {id:string; roomId:string; title:string; estimate:number}
+export type Template = {id:string; roomId:string; title:string; description:string; icon:string; estimate:number}
 export type Item = {id:string; title:string; slot:string; price:number; owned:boolean}
 export type HomeState = {
   household:{id:string; name:string}|null

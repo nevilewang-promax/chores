@@ -3,17 +3,22 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, payload []byte) error {
 	var input struct {
 		Tasks []struct {
-			Title      string
-			Estimate   int
-			DueDate    string
-			TemplateID *string
+			Title          string
+			Estimate       int
+			DueDate        string
+			TemplateID     *string
+			RoomID         *string
+			Description    *string
+			Icon           *string
+			SaveAsTemplate bool
 		}
 	}
 	if err := decode(payload, &input); err != nil {
@@ -22,6 +27,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 	if len(input.Tasks) < 1 || len(input.Tasks) > 100 {
 		return bad("每次可发布 1 到 100 个任务")
 	}
+	today := time.Now().UTC().Format(time.DateOnly)
 	for _, task := range input.Tasks {
 		title, err := clean(task.Title, 120)
 		if err != nil {
@@ -30,27 +36,62 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 		if task.Estimate < 1 || task.Estimate > 1440 {
 			return bad("预计时长应为 1 到 1440 分钟")
 		}
+		if task.DueDate == "" {
+			task.DueDate = today
+		}
 		dueDate, err := time.Parse(time.DateOnly, task.DueDate)
 		if err != nil || dueDate.Year() < 1900 {
 			return bad("请选择有效日期")
+		}
+		if err = validateChoreDetails(task.Description, task.Icon); err != nil {
+			return err
 		}
 		var template *string
 		if task.TemplateID != nil && *task.TemplateID != "" {
 			if !validID(*task.TemplateID) {
 				return missing("模板不存在")
 			}
-			var found string
-			err = tx.QueryRow(ctx, "SELECT id::text FROM templates WHERE id=$1 AND household_id=$2 FOR KEY SHARE", *task.TemplateID, household).Scan(&found)
+			var sourceID, sourceRoom, description, icon string
+			err = tx.QueryRow(ctx, "SELECT id::text,room_id::text,description,icon FROM templates WHERE id=$1 AND household_id=$2", *task.TemplateID, household).
+				Scan(&sourceID, &sourceRoom, &description, &icon)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return missing("模板不存在")
 			}
 			if err != nil {
 				return err
 			}
-			template = &found
+			template = &sourceID
+			if task.RoomID == nil || *task.RoomID == "" {
+				task.RoomID = &sourceRoom
+			}
+			if task.Description == nil {
+				task.Description = &description
+			}
+			if task.Icon == nil {
+				task.Icon = &icon
+			}
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,title,estimate,due_date,creator_id)
-   VALUES($1,$2,$3,$4,$5,$6)`, household, template, title, task.Estimate, dueDate, userID); err != nil {
+		var room *string
+		if task.RoomID != nil && *task.RoomID != "" {
+			roomID, err := findRoom(ctx, tx, household, *task.RoomID)
+			if err != nil {
+				return err
+			}
+			room = &roomID
+		}
+		if task.SaveAsTemplate {
+			if room == nil {
+				return bad("另存为模板前请选择房间")
+			}
+			savedID, err := insertTemplate(ctx, tx, household, *room, title, task.Estimate, task.Description, task.Icon)
+			if err != nil {
+				return err
+			}
+			template = &savedID
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon)
+ VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'))`,
+			household, template, room, title, task.Estimate, dueDate, userID, task.Description, task.Icon); err != nil {
 			return err
 		}
 	}

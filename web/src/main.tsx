@@ -8,12 +8,15 @@ import {Family} from './Family'
 import {LivingRoom,Stats} from './LivingRoom'
 import {Scene} from './Scene'
 import {Tasks} from './Tasks'
+import {Publish} from './Publish'
+import {Sheet} from './Sheet'
+import {QuickTask} from './TaskEditor'
 import './styles.css'
 
-type Tab = 'tasks'|'family'|'living'|'stats'|'profile'
+type Tab = 'living'|'tasks'|'publish'
+type MenuPage = 'menu'|'profile'|'stats'|'settings'
 const tabs: {id:Tab; label:string; icon:string}[] = [
-  {id:'tasks',label:'家务',icon:'☷'}, {id:'family',label:'计划',icon:'□'},
-  {id:'living',label:'客厅',icon:'⌂'}, {id:'stats',label:'记录',icon:'▥'}, {id:'profile',label:'我的',icon:'○'},
+  {id:'living',label:'主页',icon:'⌂'}, {id:'tasks',label:'领任务',icon:'❧'}, {id:'publish',label:'发布任务',icon:'＋'},
 ]
 
 function AuthForm() {
@@ -45,11 +48,9 @@ function AuthForm() {
       setBusy(false)
     }
   }
-  return <main className="welcome">
-    <h1>家务小屋</h1>
+  return <main className="welcome" aria-label="家务小屋">
     <Scene placements={{plant:'small-plant',wall:'wall-print',floor:'rug'}}/>
     <form className="panel stack" onSubmit={submit}>
-      <h2>{signup?'创建账号':'登录'}</h2>
       {!auth && <p className="error" role="alert">登录服务尚未配置。</p>}
       {signup && <label>昵称<input name="name" autoComplete="nickname" required maxLength={60}/></label>}
       <label>邮箱<input name="email" type="email" autoComplete="email" required/></label>
@@ -66,7 +67,6 @@ function Setup({run,busy}:{run:Action;busy:boolean}) {
   const [create,setCreate] = useState(true)
   const [value,setValue] = useState('')
   return <>
-    <header className="page-head"><p className="eyebrow">家务小屋</p><h1>设置家庭</h1></header>
     <Scene placements={{plant:'small-plant'}}/>
     <section className="panel stack">
       <div className="segmented">
@@ -90,7 +90,7 @@ function Profile({state,run,busy,invite,email}:{state:HomeState;run:Action;busy:
   const [coupon,setCoupon] = useState('')
   const [copied,setCopied] = useState(false)
   return <>
-    <header className="page-head"><p className="eyebrow">我的账号</p><h1>{state.profile.name}</h1><p className="muted">{email}</p></header>
+    <p className="profile-identity"><strong>{state.profile.name}</strong><br/><span className="muted">{email}</span></p>
     <section className="panel stack">
       <div className="section-head"><h2>家庭邀请</h2><span className="muted">{state.household?.name}</span></div>
       {invite && <div className="inline-form"><output className="invite-code">{invite}</output>
@@ -114,7 +114,8 @@ function Profile({state,run,busy,invite,email}:{state:HomeState;run:Action;busy:
 
 function Home({session}:{session:Session}) {
   const [state,setState] = useState<HomeState|null>(null)
-  const [tab,setTab] = useState<Tab>('tasks')
+  const [tab,setTab] = useState<Tab>('living')
+  const [menu,setMenu] = useState<MenuPage|null>(null)
   const [invite,setInvite] = useState('')
   const [error,setError] = useState('')
   const [notice,setNotice] = useState('')
@@ -164,7 +165,7 @@ function Home({session}:{session:Session}) {
       const result = await api<{inviteCode?:string}|null>(token,path,method,data)
       if (result?.inviteCode) {
         setInvite(result.inviteCode)
-        if (path==='/api/household') setTab('profile')
+        if (path==='/api/household') setMenu('profile')
       }
       await refresh()
       if (path==='/api/redeem') setNotice('兑换成功。')
@@ -185,7 +186,10 @@ function Home({session}:{session:Session}) {
     window.scrollTo(0,0)
   }
   return <>
-    <main className="app-content">
+    <main className={`app-content ${tab==='living' && state?.household?'home-scene':''}`}>
+      {state?.household && <button className="round-button menu-trigger" type="button" aria-label="菜单" onClick={()=>setMenu('menu')}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+      </button>}
       {error && <div className="feedback error" role="alert">{error}<button className="text-button" onClick={()=>setError('')}>关闭</button></div>}
       {notice && <div className="feedback" role="status">{notice}<button className="text-button" onClick={()=>setNotice('')}>关闭</button></div>}
       {!state ? <div className="panel stack">
@@ -193,10 +197,25 @@ function Home({session}:{session:Session}) {
         {!!error && <button className="secondary" onClick={()=>{setError('');void refresh()}}>重试</button>}
       </div> : !state.household ? <Setup run={run} busy={busy}/> : <>
         {tab==='tasks' && <Tasks state={state} run={run} busy={busy} error={error}/>}
-        {tab==='family' && <Family state={state} run={run} busy={busy}/>}
-        {tab==='living' && <LivingRoom state={state} run={run} busy={busy}/>}
-        {tab==='stats' && <Stats state={state}/>}
-        {tab==='profile' && <Profile state={state} run={run} busy={busy} invite={invite} email={session.user.email}/>}
+        {tab==='publish' && <Publish state={state} run={run} busy={busy} error={error}/>}
+        {tab==='living' && <>
+          <LivingRoom state={state} run={run} busy={busy} error={error}/>
+          <QuickTask state={state} run={run} busy={busy} error={error}/>
+        </>}
+        {menu && <Sheet label="菜单" close={()=>setMenu(null)}>
+          {menu==='menu' ? <div className="menu-list">
+            <button type="button" className="secondary" onClick={()=>setMenu('profile')}>个人资料</button>
+            <button type="button" className="secondary" onClick={()=>setMenu('stats')}>家务记录</button>
+            <button type="button" className="secondary" onClick={()=>setMenu('settings')}>房间与模板设置</button>
+          </div> : <>
+            <button type="button" className="text-button menu-back" onClick={()=>setMenu('menu')}>← 菜单</button>
+            {error && <p className="error" role="alert">{error}</p>}
+            {notice && <p role="status">{notice}</p>}
+            {menu==='profile' && <Profile state={state} run={run} busy={busy} invite={invite} email={session.user.email}/>}
+            {menu==='stats' && <Stats state={state}/>}
+            {menu==='settings' && <Family state={state} run={run} busy={busy}/>}
+          </>}
+        </Sheet>}
       </>}
     </main>
     {state?.household && <nav className="nav-shell" aria-label="主要导航"><div className="nav">

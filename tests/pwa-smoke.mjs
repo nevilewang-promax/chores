@@ -16,11 +16,11 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const navigation = await page.goto(appURL);
   assert.ok(navigation?.ok(), "The web app did not return HTTP success");
-  await page.getByRole("heading", { name: "家务小屋", exact: true }).waitFor();
+  await page.getByRole("main", { name: "家务小屋", exact: true }).waitFor();
   await page.getByRole("button", { name: "创建账号", exact: true }).click();
   await page.getByLabel("昵称", { exact: true }).waitFor();
   await page.getByRole("button", { name: "已有账号，去登录", exact: true }).click();
-  await page.getByRole("heading", { name: "登录", exact: true }).waitFor();
+  await page.getByRole("button", { name: "登录", exact: true }).waitFor();
   const shell = await page.evaluate(() => ({
     manifestURL: document.querySelector('link[rel="manifest"]')?.href,
     touchIcon: document.querySelector('link[rel="apple-touch-icon"]')?.href,

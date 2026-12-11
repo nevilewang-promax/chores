@@ -76,18 +76,29 @@ async function run() {
   const householdName = "QA " + marker;
   const roomName = "Kitchen " + marker;
   const templateTitle = "Wipe counter " + marker;
+  const templateDescription = "Use the cloth beside the sink.";
   const raceTitle = "Wipe counter again " + marker;
+  const publishDescription = "Wipe the backsplash too.";
   const dueDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const { body: created } = await a.send("/household", { name: householdName });
   assert.ok(created.inviteCode);
   await a.send("/rooms", { name: roomName });
-  const room = find((await a.state()).rooms, "name", roomName);
-  await a.send("/templates", { roomId: room.id, title: templateTitle, estimate: 10 });
+  const initialRooms = (await a.state()).rooms;
+  const room = find(initialRooms, "name", roomName);
+  const otherRoom = initialRooms.find((entry) => entry.id !== room.id);
+  assert.ok(otherRoom, "Expected a seeded room to move the template into");
+  await a.send("/templates", {
+    roomId: room.id, title: templateTitle, estimate: 10, description: templateDescription, icon: "spray",
+  });
   const template = find((await a.state()).templates, "title", templateTitle);
+  assert.equal(template.roomId, room.id);
+  assert.equal(template.estimate, 10);
+  assert.equal(template.description, templateDescription);
+  assert.equal(template.icon, "spray");
   const taskBatch = {
     tasks: [
       { title: templateTitle, estimate: 10, dueDate, templateId: template.id },
-      { title: raceTitle, estimate: 10, dueDate, templateId: template.id },
+      { title: raceTitle, estimate: 35, description: publishDescription, dueDate, templateId: template.id },
     ],
   };
   const publishKey = randomUUID();
@@ -105,6 +116,14 @@ async function run() {
   assert.equal(task.creatorId, beforeA.profile.id);
   assert.equal(task.dueDate, dueDate);
   assert.equal(task.status, "open");
+  assert.equal(task.roomId, room.id);
+  assert.equal(task.description, templateDescription);
+  assert.equal(task.icon, "spray");
+  assert.equal(raceTask.estimate, 35);
+  assert.equal(raceTask.description, publishDescription);
+  assert.equal(raceTask.roomId, room.id);
+  assert.equal(raceTask.icon, "spray");
+  assert.deepEqual(find(beforeJoin.templates, "id", template.id), template);
   assert.equal((await b.state()).household, null);
   await b.send("/rooms/" + room.id, { name: "Cross-household write" },
     { method: "PATCH", expected: "denied" });
@@ -121,17 +140,64 @@ async function run() {
   console.log("PASS concurrent task publishing retry and conflicting key reuse");
 
   const changedTitle = "Clean countertop " + marker;
-  await a.send("/templates/" + template.id, { roomId: room.id, title: changedTitle, estimate: 25 },
-    { method: "PATCH" });
+  await a.send("/templates/" + template.id, {
+    roomId: otherRoom.id, title: changedTitle, estimate: 25, description: "Use a dry cloth.", icon: "broom",
+  }, { method: "PATCH" });
   const edited = await b.state();
-  assert.equal(find(edited.templates, "id", template.id).title, changedTitle);
+  const movedTemplate = find(edited.templates, "id", template.id);
+  assert.equal(movedTemplate.title, changedTitle);
+  assert.equal(movedTemplate.roomId, otherRoom.id);
+  assert.equal(movedTemplate.description, "Use a dry cloth.");
+  assert.equal(movedTemplate.icon, "broom");
+  assert.equal(movedTemplate.estimate, 25);
   await a.send("/templates/" + template.id, undefined, { method: "DELETE" });
   const snapshot = await b.state();
   assert.ok(!snapshot.templates.some((entry) => entry.id === template.id));
-  assert.equal(find(snapshot.tasks, "id", task.id).title, templateTitle);
-  assert.equal(find(snapshot.tasks, "id", task.id).estimate, 10);
-  assert.equal(find(snapshot.tasks, "id", raceTask.id).title, raceTitle);
-  console.log("PASS created tasks retain their template snapshot");
+  assert.deepEqual(find(snapshot.tasks, "id", task.id), task);
+  assert.deepEqual(find(snapshot.tasks, "id", raceTask.id), raceTask);
+  console.log("PASS template room, description and icon, independent task overrides and snapshots");
+
+  const quickTask = {
+    title: "Quick tidy " + marker,
+    description: "Collect items left in this room.",
+    icon: "basket",
+    estimate: 15,
+    roomId: room.id,
+    dueDate,
+    saveAsTemplate: true,
+  };
+  const quickKey = randomUUID();
+  await Promise.all([
+    a.send("/tasks", { tasks: [quickTask] }, { key: quickKey }),
+    a.send("/tasks", { tasks: [quickTask] }, { key: quickKey }),
+  ]);
+  const quickState = await b.state();
+  assert.equal(quickState.tasks.length, snapshot.tasks.length + 1);
+  assert.equal(quickState.templates.length, snapshot.templates.length + 1);
+  const addedTask = find(quickState.tasks, "title", quickTask.title);
+  const addedTemplate = find(quickState.templates, "title", quickTask.title);
+  for (const field of ["title", "description", "icon", "estimate", "roomId"]) {
+    assert.equal(addedTask[field], quickTask[field]);
+    assert.equal(addedTemplate[field], quickTask[field]);
+  }
+  assert.equal(addedTask.dueDate, quickTask.dueDate);
+
+  const foreignRoomId = process.env.CHORES_FOREIGN_ROOM_ID;
+  const unavailableRoomId = foreignRoomId || randomUUID();
+  assert.ok(!quickState.rooms.some((entry) => entry.id === unavailableRoomId),
+    "CHORES_FOREIGN_ROOM_ID must identify a room outside the test household");
+  await a.send("/tasks", { tasks: [
+    { ...quickTask, title: "Rolled-back valid quick " + marker },
+    { ...quickTask, title: "Rejected quick " + marker, roomId: unavailableRoomId },
+  ] }, { expected: 404 });
+  await a.send("/tasks", { tasks: [
+    { ...quickTask, title: "Roomless template " + marker, roomId: undefined },
+  ] }, { expected: 400 });
+  const afterRejectedSave = await b.state();
+  assert.deepEqual(afterRejectedSave.tasks, quickState.tasks);
+  assert.deepEqual(afterRejectedSave.templates, quickState.templates);
+  console.log("PASS atomic quick task/template creation and rollback for " +
+    (foreignRoomId ? "foreign household room" : "unavailable room"));
 
   const taskPath = "/tasks/" + task.id;
   await b.send(taskPath + "/claim", {});

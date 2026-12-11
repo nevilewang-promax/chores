@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState} from 'react'
 import type {FormEvent, PointerEvent} from 'react'
 import type {Action, HomeState, Task} from './api'
+import {TaskIcon} from './TaskEditor'
 
-function Swipe({task, skip, claim, busy}:{task:Task;skip:()=>void;claim:()=>void;busy:boolean}) {
+function Swipe({task,roomName,skip,claim,busy}:{task:Task;roomName?:string;skip:()=>void;claim:()=>void;busy:boolean}) {
   const start = useRef<{x:number;y:number}|null>(null)
   const [offset,setOffset] = useState(0)
   function down(event:PointerEvent<HTMLDivElement>) {
@@ -25,10 +26,11 @@ function Swipe({task, skip, claim, busy}:{task:Task;skip:()=>void;claim:()=>void
   }
   return <div className="cardshell">
     <div className="swipe-card" style={{transform:`translateX(${offset}px) rotate(${offset/24}deg)`}} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={()=>{start.current=null;setOffset(0)}}>
-      <div className="card-spark" aria-hidden="true">✦</div>
-      <p className="eyebrow">{offset>40 ? '认领' : offset<-40 ? '跳过' : '等待认领'}</p>
+      <div className="card-spark" aria-hidden="true"><TaskIcon icon={task.icon}/></div>
+      {Math.abs(offset)>40 && <p className="eyebrow">{offset>0 ? '认领' : '跳过'}</p>}
       <h2>{task.title}</h2>
-      <p className="muted">{task.estimate} 分钟 · {task.dueDate.slice(0,10)}</p>
+      <p className="muted">{roomName ? roomName+' · ' : ''}约 {task.estimate} 分钟</p>
+      {task.description && <p className="task-description">{task.description}</p>}
     </div>
   </div>
 }
@@ -49,11 +51,9 @@ export function Tasks({state,run,busy,error}:{state:HomeState;run:Action;busy:bo
     if (completion && await run('/api/tasks/'+completion.id+'/complete',{minutes:Number(completion.minutes)})) setCompletion(null)
   }
   return <>
-    <header className="page-head"><p className="eyebrow">{state.household?.name}</p><h1>家务</h1></header>
     <section aria-label="待认领任务">
-      <div className="section-head"><h2>待认领</h2><span className="muted">{openTasks.length} 件</span></div>
       {task ? <>
-        <Swipe key={task.id} task={task} busy={busy} skip={()=>setSkipped([...skipped,task.id])} claim={()=>void run('/api/tasks/'+task.id+'/claim',{})}/>
+        <Swipe key={task.id} task={task} roomName={state.rooms.find(room=>room.id===task.roomId)?.name} busy={busy} skip={()=>setSkipped([...skipped,task.id])} claim={()=>void run('/api/tasks/'+task.id+'/claim',{})}/>
         <div className="split actions">
           <button type="button" className="secondary" disabled={busy} onClick={()=>setSkipped([...skipped,task.id])}>← 跳过</button>
           <button type="button" disabled={busy} onClick={()=>void run('/api/tasks/'+task.id+'/claim',{})}>认领 →</button>
@@ -63,19 +63,17 @@ export function Tasks({state,run,busy,error}:{state:HomeState;run:Action;busy:bo
         {!!openTasks.length && <button className="secondary" onClick={()=>setSkipped([])}>重新查看</button>}
       </div>}
     </section>
-    <section>
-      <div className="section-head"><h2>我的任务</h2><span className="muted">{mine.length} 件</span></div>
+    <section aria-label="我的任务">
       {mine.length ? <ul className="rows">{mine.map(item=><li key={item.id}>
-        <div><strong>{item.title}</strong><p className="muted">{item.dueDate.slice(0,10)} · 预计 {item.estimate} 分钟</p></div>
+        <div><strong>{item.title}</strong><p className="muted">约 {item.estimate} 分钟</p>{item.description && <p className="task-description">{item.description}</p>}</div>
         <div className="row-actions">
           <button className="text-button" disabled={busy} onClick={()=>void run('/api/tasks/'+item.id+'/release',{})}>放回</button>
           <button disabled={busy} onClick={()=>setCompletion({id:item.id,minutes:String(item.estimate)})}>完成</button>
         </div>
       </li>)}</ul> : <div className="empty">认领家务后会显示在这里。</div>}
     </section>
-    <dialog ref={dialog} aria-labelledby="completion-title" onClose={()=>setCompletion(null)}>
+    <dialog ref={dialog} aria-label="完成家务" onClose={()=>setCompletion(null)}>
       {completion && <form className="stack" onSubmit={finish}>
-        <h2 id="completion-title">完成家务</h2>
         <label>实际耗时（分钟）<input autoFocus type="number" inputMode="numeric" min="1" max="1440" step="1" value={completion.minutes} onChange={event=>setCompletion({...completion,minutes:event.target.value})} required/></label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="split"><button type="button" className="secondary" onClick={()=>setCompletion(null)}>取消</button><button disabled={busy}>记录完成</button></div>

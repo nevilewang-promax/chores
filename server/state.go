@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -21,20 +22,25 @@ type memberView struct {
 	Minutes int    `json:"minutes"`
 }
 type templateView struct {
-	ID       string `json:"id"`
-	RoomID   string `json:"roomId"`
-	Title    string `json:"title"`
-	Estimate int    `json:"estimate"`
+	ID          string `json:"id"`
+	RoomID      string `json:"roomId"`
+	Title       string `json:"title"`
+	Estimate    int    `json:"estimate"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
 }
 type taskView struct {
-	ID         string  `json:"id"`
-	Title      string  `json:"title"`
-	Estimate   int     `json:"estimate"`
-	DueDate    string  `json:"dueDate"`
-	Status     string  `json:"status"`
-	CreatorID  string  `json:"creatorId"`
-	AssigneeID *string `json:"assigneeId"`
-	Minutes    *int    `json:"minutes"`
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	Estimate    int     `json:"estimate"`
+	DueDate     string  `json:"dueDate"`
+	Status      string  `json:"status"`
+	CreatorID   string  `json:"creatorId"`
+	AssigneeID  *string `json:"assigneeId"`
+	Minutes     *int    `json:"minutes"`
+	RoomID      *string `json:"roomId"`
+	Description string  `json:"description"`
+	Icon        string  `json:"icon"`
 }
 type itemView struct {
 	ID    string `json:"id"`
@@ -119,17 +125,18 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	}
 	result.Templates, err = collect(ctx, tx, func(row pgx.CollectableRow) (templateView, error) {
 		var value templateView
-		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate)
+		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate, &value.Description, &value.Icon)
 		return value, err
-	}, "SELECT id::text,room_id::text,title,estimate FROM templates WHERE household_id=$1 ORDER BY title,id", household)
+	}, "SELECT id::text,room_id::text,title,estimate,description,icon FROM templates WHERE household_id=$1 ORDER BY title,id", household)
 	if err != nil {
 		return result, err
 	}
 	result.Tasks, err = collect(ctx, tx, func(row pgx.CollectableRow) (taskView, error) {
 		var value taskView
-		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes)
+		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes,
+			&value.RoomID, &value.Description, &value.Icon)
 		return value, err
-	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes
+	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon
  FROM tasks WHERE household_id=$1 ORDER BY due_date,id`, household)
 	if err != nil {
 		return result, err

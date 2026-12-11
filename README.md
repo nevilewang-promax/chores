@@ -6,7 +6,7 @@
 
 项目分为 `web/`（React、TypeScript、Vite）和 `server/`（Go、pgx）。需要 Node.js 22.12+、Go 和一个 Supabase 项目。
 
-1. 在 Supabase 启用邮箱和密码登录。用 SQL Editor 或 `psql` 对空数据库应用 [初始迁移](server/migrations/001_initial.sql)。
+1. 在 Supabase 启用邮箱和密码登录。用 SQL Editor 或 `psql` 按编号应用 [数据库迁移](server/migrations/) 中尚未执行的 SQL 文件。
 2. 参考 [后端环境变量](server/.env.example)，将变量注入 Go 进程。数据库连接串仅设置在后端。若服务商只支持 IPv4，可以使用 Supabase 的 session pooler 连接串。
 3. 在 `server/` 运行 `go run .`。在 `web/` 将 [前端环境变量样例](web/.env.example) 复制到 `.env.local` 并填值，然后运行 `npm ci` 和 `npm run dev`。
 4. 注册两名测试成员并加入同一家庭。若启用邮件确认，先完成邮件确认。测试环境可设置 `COUPON_CODE=COZYHOME500` 和 `COUPON_VALUE=500`，每人可在个人页兑换一次。
