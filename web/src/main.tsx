@@ -1,22 +1,27 @@
 import {StrictMode,useCallback,useEffect,useRef,useState} from 'react'
-import type {FormEvent} from 'react'
+import type {FormEvent,ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import type {Session} from '@supabase/supabase-js'
 import {api,auth,errorText} from './api'
 import type {Action, HomeState} from './api'
-import {Family} from './Family'
 import {LivingRoom,Stats} from './LivingRoom'
 import {Scene} from './Scene'
 import {Tasks} from './Tasks'
+import {TaskRewards} from './TaskRewards'
 import {Publish} from './Publish'
 import {Sheet} from './Sheet'
 import {QuickTask} from './TaskEditor'
 import './styles.css'
 
-type Tab = 'living'|'tasks'|'publish'
-type MenuPage = 'menu'|'profile'|'stats'|'settings'
-const tabs: {id:Tab; label:string; icon:string}[] = [
-  {id:'living',label:'主页',icon:'⌂'}, {id:'tasks',label:'领任务',icon:'❧'}, {id:'publish',label:'发布任务',icon:'＋'},
+type Tab = 'living'|'tasks'|'library'
+type MenuPage = 'menu'|'profile'|'stats'
+const tabs: {id:Tab; label:string; icon:ReactNode}[] = [
+  {id:'living',label:'主页',icon:'⌂'},
+  {id:'tasks',label:'领任务',icon:'❧'},
+  {id:'library',label:'家务库',icon:
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" focusable="false">
+      <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+    </svg>},
 ]
 
 function AuthForm() {
@@ -35,7 +40,14 @@ function AuthForm() {
     setError('')
     try {
       if (signup) {
-        const {data,error} = await auth.signUp({email,password,options:{data:{name:String(form.get('name')).trim()}}})
+        const {data,error} = await auth.signUp({
+          email,
+          password,
+          options:{
+            emailRedirectTo:new URL(import.meta.env.BASE_URL,window.location.origin).href,
+            data:{name:String(form.get('name')).trim()},
+          },
+        })
         if (error) throw error
         if (!data.session) setNotice('请打开邮件中的确认链接，然后回来登录。')
       } else {
@@ -146,7 +158,7 @@ function Home({session}:{session:Session}) {
     void refresh()
     const onVisible = ()=>{if(document.visibilityState==='visible') void refresh(true)}
     document.addEventListener('visibilitychange',onVisible)
-    const timer = window.setInterval(onVisible,30_000)
+    const timer = window.setInterval(onVisible,10_000)
     return ()=>{
       revision.current++
       window.clearInterval(timer)
@@ -197,7 +209,8 @@ function Home({session}:{session:Session}) {
         {!!error && <button className="secondary" onClick={()=>{setError('');void refresh()}}>重试</button>}
       </div> : !state.household ? <Setup run={run} busy={busy}/> : <>
         {tab==='tasks' && <Tasks state={state} run={run} busy={busy} error={error}/>}
-        {tab==='publish' && <Publish state={state} run={run} busy={busy} error={error}/>}
+        <TaskRewards state={state} run={run} busy={busy} error={error}/>
+        {tab==='library' && <Publish state={state} run={run} busy={busy} error={error}/>}
         {tab==='living' && <>
           <LivingRoom state={state} run={run} busy={busy} error={error}/>
           <QuickTask state={state} run={run} busy={busy} error={error}/>
@@ -206,14 +219,12 @@ function Home({session}:{session:Session}) {
           {menu==='menu' ? <div className="menu-list">
             <button type="button" className="secondary" onClick={()=>setMenu('profile')}>个人资料</button>
             <button type="button" className="secondary" onClick={()=>setMenu('stats')}>家务记录</button>
-            <button type="button" className="secondary" onClick={()=>setMenu('settings')}>房间与模板设置</button>
           </div> : <>
             <button type="button" className="text-button menu-back" onClick={()=>setMenu('menu')}>← 菜单</button>
             {error && <p className="error" role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
             {menu==='profile' && <Profile state={state} run={run} busy={busy} invite={invite} email={session.user.email}/>}
             {menu==='stats' && <Stats state={state}/>}
-            {menu==='settings' && <Family state={state} run={run} busy={busy}/>}
           </>}
         </Sheet>}
       </>}
@@ -239,5 +250,5 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('Service worker registration failed',error))
+  void navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(error=>console.warn('Service worker registration failed',error))
 }

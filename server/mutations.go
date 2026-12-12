@@ -151,12 +151,23 @@ func (s *server) dispatch(ctx context.Context, tx pgx.Tx, userID, household, met
 	switch {
 	case method == http.MethodPost && path == "/api/invite":
 		return makeInvite(ctx, tx, household)
-	case path == "/api/rooms" || strings.HasPrefix(path, "/api/rooms/"):
-		return nil, changeRoom(ctx, tx, household, method, strings.TrimPrefix(path, "/api/rooms/"), payload)
-	case path == "/api/templates" || strings.HasPrefix(path, "/api/templates/"):
-		return nil, changeTemplate(ctx, tx, household, method, strings.TrimPrefix(path, "/api/templates/"), payload)
+	case method == http.MethodPost && path == "/api/rooms":
+		return nil, createRoom(ctx, tx, household, payload)
+	case method == http.MethodPost && path == "/api/templates" || method == http.MethodPatch && strings.HasPrefix(path, "/api/templates/"):
+		return nil, changeTemplate(ctx, tx, userID, household, method, strings.TrimPrefix(path, "/api/templates/"), payload)
 	case method == http.MethodPost && path == "/api/tasks":
 		return nil, createTasks(ctx, tx, userID, household, payload)
+	case method == http.MethodPost && path == "/api/rewards/seen":
+		var input struct{ TaskID, Kind string }
+		if err = decode(payload, &input); err != nil {
+			return nil, err
+		}
+		if !validID(input.TaskID) || (input.Kind != "task" && input.Kind != "creator") {
+			return nil, bad("奖励记录无效")
+		}
+		_, err = tx.Exec(ctx, `UPDATE ledger SET reward_seen_at=now()
+ WHERE household_id=$1 AND user_id=$2 AND reference=$3 AND kind=$4 AND reward_seen_at IS NULL`, household, userID, input.TaskID, input.Kind)
+		return nil, err
 	case method == http.MethodPost && strings.HasPrefix(path, "/api/tasks/"):
 		taskID, action, _ := strings.Cut(strings.TrimPrefix(path, "/api/tasks/"), "/")
 		return nil, changeTask(ctx, tx, userID, household, taskID, action, payload)

@@ -18,6 +18,10 @@
 - **PWA**。Cloudflare Pages 以 `web` 为根目录，执行 `npm run build`，发布 `dist`。在构建环境注入前端变量，将 `VITE_API_URL` 指向 HTTPS API。接入自有子域名后，同步更新 CORS 和 Supabase Auth URL。
 - **iPhone**。在 Safari 打开正式地址，从分享菜单选择「添加到主屏幕」，用邀请码加入同一个家庭。
 
+### 部署到现有网站的子路径
+
+用 `VITE_BASE_PATH=/chores/` 构建前端，保持 `VITE_API_URL` 为空。同源的 API 请求会发到 `/chores/api/`，PWA 的安装和服务工作线程也限制在 `/chores/`。Go 服务设置 `WEB_BASE_PATH=/chores` 和 `WEB_DIST_DIR` 指向构建后的 `dist`，由原站反向代理或 Tunnel 把 `/chores` 及其子路径原样转发。Tunnel 与 Go 服务同机时可以用 `BIND_HOST=127.0.0.1`。Supabase Auth 的 Site URL 与回调白名单填写带尾斜杠的最终 HTTPS 地址。
+
 ## 验收
 
 `cd server && go test ./...` 编译并运行后端测试。`cd web && npm run build` 执行类型检查和生产构建。API 冒烟、WebKit 模拟及真机验收见 [测试说明](tests/README.md)。

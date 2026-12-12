@@ -18,6 +18,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			RoomID         *string
 			Description    *string
 			Icon           *string
+			Background     *string
 			SaveAsTemplate bool
 		}
 	}
@@ -43,7 +44,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 		if err != nil || dueDate.Year() < 1900 {
 			return bad("请选择有效日期")
 		}
-		if err = validateChoreDetails(task.Description, task.Icon); err != nil {
+		if err = validateChoreDetails(task.Description, task.Icon, task.Background); err != nil {
 			return err
 		}
 		var template *string
@@ -51,9 +52,9 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			if !validID(*task.TemplateID) {
 				return missing("模板不存在")
 			}
-			var sourceID, sourceRoom, description, icon string
-			err = tx.QueryRow(ctx, "SELECT id::text,room_id::text,description,icon FROM templates WHERE id=$1 AND household_id=$2", *task.TemplateID, household).
-				Scan(&sourceID, &sourceRoom, &description, &icon)
+			var sourceID, sourceRoom, description, icon, background string
+			err = tx.QueryRow(ctx, "SELECT id::text,room_id::text,description,icon,background FROM templates WHERE id=$1 AND household_id=$2", *task.TemplateID, household).
+				Scan(&sourceID, &sourceRoom, &description, &icon, &background)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return missing("模板不存在")
 			}
@@ -70,6 +71,9 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			if task.Icon == nil {
 				task.Icon = &icon
 			}
+			if task.Background == nil {
+				task.Background = &background
+			}
 		}
 		var room *string
 		if task.RoomID != nil && *task.RoomID != "" {
@@ -83,15 +87,15 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			if room == nil {
 				return bad("另存为模板前请选择房间")
 			}
-			savedID, err := insertTemplate(ctx, tx, household, *room, title, task.Estimate, task.Description, task.Icon)
+			savedID, err := insertTemplate(ctx, tx, household, *room, title, task.Estimate, task.Description, task.Icon, task.Background)
 			if err != nil {
 				return err
 			}
 			template = &savedID
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon)
- VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'))`,
-			household, template, room, title, task.Estimate, dueDate, userID, task.Description, task.Icon); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon,background)
+ VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'),coalesce($10,'default'))`,
+			household, template, room, title, task.Estimate, dueDate, userID, task.Description, task.Icon, task.Background); err != nil {
 			return err
 		}
 	}
@@ -105,7 +109,9 @@ func changeTask(ctx context.Context, tx pgx.Tx, userID, household, id, action st
 	var status, creator string
 	var assignee *string
 	var recorded *int
-	err := tx.QueryRow(ctx, "SELECT status,creator_id::text,assignee_id::text,minutes FROM tasks WHERE id=$1 AND household_id=$2 FOR UPDATE", id, household).Scan(&status, &creator, &assignee, &recorded)
+	var estimate int
+	var automaticallyPublished bool
+	err := tx.QueryRow(ctx, "SELECT status,creator_id::text,assignee_id::text,minutes,estimate,automatically_published FROM tasks WHERE id=$1 AND household_id=$2 FOR UPDATE", id, household).Scan(&status, &creator, &assignee, &recorded, &estimate, &automaticallyPublished)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing("任务不存在")
 	}
@@ -144,10 +150,15 @@ func changeTask(ctx context.Context, tx pgx.Tx, userID, household, id, action st
 		if !mine || status != "claimed" {
 			return conflict("只能完成自己领取且未完成的任务")
 		}
+		if input.Minutes > estimate*2 {
+			return bad("实际用时不得超过预计时长的两倍")
+		}
 		if _, err = tx.Exec(ctx, "UPDATE tasks SET status='completed',minutes=$1,completed_at=now() WHERE id=$2", input.Minutes, id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO ledger(household_id,user_id,kind,reference,delta) VALUES($1,$2,'task',$3,$4),($1,$5,'creator',$3,1)", household, userID, id, input.Minutes, creator)
+		_, err = tx.Exec(ctx, `INSERT INTO ledger(household_id,user_id,kind,reference,delta)
+ SELECT $1::uuid,$2::uuid,'task',$3::text,$4::int
+ UNION ALL SELECT $1,$5::uuid,'creator',$3,1 WHERE NOT $6::bool`, household, userID, id, input.Minutes, creator, automaticallyPublished)
 	default:
 		return missing("找不到接口")
 	}

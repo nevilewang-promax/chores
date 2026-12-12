@@ -11,17 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func changeRoom(ctx context.Context, tx pgx.Tx, household, method, id string, payload []byte) error {
-	if method == http.MethodPost && id != "/api/rooms" || method != http.MethodPost && !validID(id) {
-		return missing("房间不存在")
-	}
-	if method == http.MethodDelete {
-		result, err := tx.Exec(ctx, "DELETE FROM rooms WHERE id=$1 AND household_id=$2", id, household)
-		if err == nil && result.RowsAffected() == 0 {
-			return missing("房间不存在")
-		}
-		return err
-	}
+func createRoom(ctx context.Context, tx pgx.Tx, household string, payload []byte) error {
 	var input struct{ Name string }
 	if err := decode(payload, &input); err != nil {
 		return err
@@ -30,32 +20,34 @@ func changeRoom(ctx context.Context, tx pgx.Tx, household, method, id string, pa
 	if err != nil {
 		return err
 	}
-	if method == http.MethodPost {
-		_, err = tx.Exec(ctx, "INSERT INTO rooms(household_id,name) VALUES($1,$2)", household, name)
-		return err
-	}
-	result, err := tx.Exec(ctx, "UPDATE rooms SET name=$1 WHERE id=$2 AND household_id=$3", name, id, household)
-	if err == nil && result.RowsAffected() == 0 {
-		return missing("房间不存在")
-	}
+	_, err = tx.Exec(ctx, "INSERT INTO rooms(household_id,name) VALUES($1,$2)", household, name)
 	return err
 }
 
 type templateInput struct {
+	recurrenceInput
 	RoomID      string
 	Title       string
 	Estimate    int
 	Description *string
 	Icon        *string
+	Background  *string
 }
 
 var iconName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-func validateChoreDetails(description, icon *string) error {
+func validateChoreDetails(description, icon, background *string) error {
+	if background != nil {
+		switch *background {
+		case "default", "mint", "sky", "lavender", "peach", "sand":
+		default:
+			return bad("请选择有效背景色")
+		}
+	}
 	if description != nil {
 		*description = strings.TrimSpace(*description)
-		if utf8.RuneCountInString(*description) > 1000 || strings.ContainsRune(*description, 0) {
-			return bad("描述最多可填写 1000 个字符")
+		if utf8.RuneCountInString(*description) > 200 || strings.ContainsRune(*description, 0) {
+			return bad("描述最多可填写 200 个字符")
 		}
 	}
 	if icon != nil {
@@ -79,24 +71,17 @@ func findRoom(ctx context.Context, tx pgx.Tx, household, id string) (string, err
 	return room, err
 }
 
-func insertTemplate(ctx context.Context, tx pgx.Tx, household, room, title string, estimate int, description, icon *string) (string, error) {
+func insertTemplate(ctx context.Context, tx pgx.Tx, household, room, title string, estimate int, description, icon, background *string) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO templates(household_id,room_id,title,estimate,description,icon)
- VALUES($1,$2,$3,$4,coalesce($5,''),coalesce($6,'spark')) RETURNING id::text`,
-		household, room, title, estimate, description, icon).Scan(&id)
+	err := tx.QueryRow(ctx, `INSERT INTO templates(household_id,room_id,title,estimate,description,icon,background)
+ VALUES($1,$2,$3,$4,coalesce($5,''),coalesce($6,'spark'),coalesce($7,'default')) RETURNING id::text`,
+		household, room, title, estimate, description, icon, background).Scan(&id)
 	return id, err
 }
 
-func changeTemplate(ctx context.Context, tx pgx.Tx, household, method, id string, payload []byte) error {
+func changeTemplate(ctx context.Context, tx pgx.Tx, actor, household, method, id string, payload []byte) error {
 	if method == http.MethodPost && id != "/api/templates" || method != http.MethodPost && !validID(id) {
 		return missing("模板不存在")
-	}
-	if method == http.MethodDelete {
-		result, err := tx.Exec(ctx, "DELETE FROM templates WHERE id=$1 AND household_id=$2", id, household)
-		if err == nil && result.RowsAffected() == 0 {
-			return missing("模板不存在")
-		}
-		return err
 	}
 	var input templateInput
 	if err := decode(payload, &input); err != nil {
@@ -109,7 +94,7 @@ func changeTemplate(ctx context.Context, tx pgx.Tx, household, method, id string
 	if input.Estimate < 1 || input.Estimate > 1440 {
 		return bad("预计时长应为 1 到 1440 分钟")
 	}
-	if err = validateChoreDetails(input.Description, input.Icon); err != nil {
+	if err = validateChoreDetails(input.Description, input.Icon, input.Background); err != nil {
 		return err
 	}
 	room, err := findRoom(ctx, tx, household, input.RoomID)
@@ -117,14 +102,20 @@ func changeTemplate(ctx context.Context, tx pgx.Tx, household, method, id string
 		return err
 	}
 	if method == http.MethodPost {
-		_, err = insertTemplate(ctx, tx, household, room, title, input.Estimate, input.Description, input.Icon)
-		return err
+		id, err = insertTemplate(ctx, tx, household, room, title, input.Estimate, input.Description, input.Icon, input.Background)
+		if err != nil {
+			return err
+		}
+		return saveRecurrence(ctx, tx, actor, household, id, input.recurrenceInput)
 	}
 	result, err := tx.Exec(ctx, `UPDATE templates SET room_id=$1,title=$2,estimate=$3,
- description=coalesce($4,description),icon=coalesce($5,icon)
- WHERE id=$6 AND household_id=$7`, room, title, input.Estimate, input.Description, input.Icon, id, household)
+ description=coalesce($4,description),icon=coalesce($5,icon),background=coalesce($6,background)
+ WHERE id=$7 AND household_id=$8`, room, title, input.Estimate, input.Description, input.Icon, input.Background, id, household)
 	if err == nil && result.RowsAffected() == 0 {
 		return missing("模板不存在")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return saveRecurrence(ctx, tx, actor, household, id, input.recurrenceInput)
 }

@@ -1,33 +1,32 @@
-.room-tasks{min-width:0;display:grid;gap:12px}
+.room-tasks{min-width:0;min-height:calc(100dvh - 166px - env(safe-area-inset-top) - env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.room-add{position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));z-index:2}
 .room-tabs{display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none;padding:2px}
 .room-tabs::-webkit-scrollbar{display:none}
 .room-tabs button{flex:none;padding:0 12px;border:0;border-radius:20px;background:transparent;color:var(--muted);max-width:80%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .room-tabs button[aria-pressed=true]{background:#e2ebd6;color:#244633}
 .room-task-page{touch-action:pan-y;overflow:hidden;padding:3px}
 .room-task-page-inner{display:grid;gap:9px}
-.room-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;list-style:none;padding:0;margin:0}
+.room-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;list-style:none;padding:0;margin:0}
 .room-task-grid li{min-width:0;position:relative}
-.room-task-card{display:grid;grid-template-columns:1fr;gap:1px;width:100%;min-height:64px;text-align:left;color:var(--ink);background:#fbfaf1;border:1px solid #e8e8d8;border-radius:14px;padding:4px 8px;align-content:center}
-.room-task-card .room-task-icon{margin-right:38px;width:23px;height:22px}
-.room-task-card strong{line-height:1.26;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.86rem}
-.room-task-card small{color:var(--muted);font-size:.71rem;font-weight:550}
+.room-task-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;width:100%;height:100%;min-height:104px;text-align:left;color:var(--ink);background:#fbfaf1;border:1px solid #e8e8d8;border-radius:16px;padding:12px 40px 12px 12px}
+.room-task-card .room-task-icon{width:44px;height:44px;border-radius:12px;font-size:27px}
+.room-task-card strong{line-height:1.3;overflow-wrap:anywhere;font-size:.97rem}
+.room-task-card small{color:var(--muted);font-size:.76rem;font-weight:550}
+.room-task-meta{display:grid;gap:4px;min-width:0}
+.room-card-schedule{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 6px;color:var(--green);font-size:.75rem;line-height:1.35}
+.recurrence-badge{flex:none;background:var(--green);color:white;border-radius:20px;padding:2px 6px;font-weight:700;white-space:nowrap}
 .room-task-icon{display:inline-grid;place-items:center;width:27px;height:26px;border-radius:8px;background:#e8eddc;color:#48634e;font-size:15px;line-height:1;flex:none}
 .room-template-plus{position:absolute;inset:0 0 auto auto;width:44px;height:44px;min-height:44px;display:grid;place-items:center;padding:0;background:transparent;color:var(--green)}
 .room-template-plus span{display:grid;place-items:center;background:#e5eddb;width:27px;height:27px;border-radius:50%;font-size:17px}
-.room-template-new{justify-self:start;background:transparent;color:var(--green);border:1px dashed #b6c4a8;padding:6px 12px}
+.room-template-new{align-self:center;margin-top:auto;background:#e2ebd6;color:var(--green);border:1px solid #d5e0ca;border-radius:999px;padding:8px 18px}
+@media(max-width:480px){
+  .room-task-card{grid-template-columns:minmax(0,1fr);gap:6px;min-height:104px;padding:8px;align-content:start}
+}
 .room-task-empty{background:#edf1e2;border-radius:14px;padding:14px;color:var(--muted);font-size:.88rem}
 .quick-task-trigger{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;padding:0;font-size:26px;line-height:1;background:var(--green);color:white;box-shadow:0 4px 14px #2b3c2438;justify-self:center}
 .room-task-editor{display:grid;gap:10px}
 .room-task-editor-name{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
-.room-task-editor textarea{width:100%;min-height:56px;resize:vertical;font:inherit;font-size:16px;font-weight:400;border:1px solid #b9c3b4;border-radius:10px;background:white;color:var(--ink);padding:.56rem .65rem}
 .room-task-editor textarea:focus-visible{outline:2px solid #814e29;outline-offset:3px}
-.room-icon-options{min-width:0;border:0;padding:0;margin:0}
-.room-icon-options legend{font-size:.86rem;font-weight:600;margin-bottom:4px}
-.room-icon-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
-.room-icon-grid button{display:grid;place-items:center;min-height:44px;min-width:0;padding:0;background:transparent;border:1px solid transparent}
-.room-icon-grid button[aria-pressed=true]{background:#e5eddb;border-color:#78906c}
-.room-icon-grid button[aria-pressed=true] .room-task-icon{background:transparent}
 .room-editor-checkbox{display:flex;align-items:center;gap:10px;min-height:44px}
 .room-editor-checkbox input{appearance:auto;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--green)}
 .room-editor-checkbox input:disabled+span{color:var(--muted)}
-@media(max-width:365px){.room-icon-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}

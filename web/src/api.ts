@@ -1,9 +1,15 @@
 import {createClient} from '@supabase/supabase-js'
 
-export type Task = {id:string; title:string; description:string; icon:string; roomId:string|null; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; assigneeId:string|null; minutes:number|null}
+export type ChoreBackground = 'default'|'mint'|'sky'|'lavender'|'peach'|'sand'
+export type Task = {id:string; title:string; description:string; icon:string; background?:ChoreBackground; roomId:string|null; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; assigneeId:string|null; minutes:number|null}
 export type Room = {id:string; name:string}
-export type Template = {id:string; roomId:string; title:string; description:string; icon:string; estimate:number}
+export type Recurrence = 'none'|'daily'|'weekly'
+export type Template = {
+  id:string; roomId:string; title:string; description:string; icon:string; background?:ChoreBackground; estimate:number
+  recurrence?:Recurrence; recurrenceWeekday?:number|null; recurrenceWeekdays?:number[]|null; recurrenceTimezone?:string|null
+}
 export type Item = {id:string; title:string; slot:string; price:number; owned:boolean}
+export type TaskReward = {taskId:string; kind:'task'|'creator'; coins:number}
 export type HomeState = {
   household:{id:string; name:string}|null
   profile:{id:string; name:string; balance:number}
@@ -11,16 +17,17 @@ export type HomeState = {
   rooms:Room[]
   templates:Template[]
   tasks:Task[]
+  rewards?:TaskReward[]
   items:Item[]
   placements:Record<string,string>
 }
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
 export const auth = url && key ? createClient(url, key).auth : null
-const origin = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+const apiBase = (import.meta.env.VITE_API_URL || import.meta.env.BASE_URL).replace(/\/$/, '')
 
 export async function api<T>(token:string, path:string, method='GET', data?:unknown):Promise<T> {
-  const response = await fetch(origin+path, {
+  const response = await fetch(apiBase+path, {
     method,
     headers: {
       Authorization: 'Bearer '+token,

@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -61,9 +62,15 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
-	listener := &http.Server{Addr: ":" + port, Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second}
+	handler, err := mountWeb(s, os.Getenv("WEB_DIST_DIR"), os.Getenv("WEB_BASE_PATH"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	bind := os.Getenv("BIND_HOST")
+	listener := &http.Server{Addr: net.JoinHostPort(bind, port), Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go s.runRecurring(ctx)
 	shutdown := make(chan error, 1)
 	go func() {
 		<-ctx.Done()

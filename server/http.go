@@ -28,7 +28,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "Origin")
 	if origin != "" && s.origins[origin] {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
 	}
 	if r.Method == http.MethodOptions {
@@ -64,7 +64,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if _, err = s.db.Exec(r.Context(), "INSERT INTO profiles(id,name) VALUES($1,$2) ON CONFLICT(id) DO NOTHING", current.ID, current.Name); err == nil {
 			result, err = s.state(r.Context(), current)
 		}
-	} else if r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodDelete {
+	} else if r.Method == http.MethodPost || r.Method == http.MethodPatch {
 		var payload []byte
 		payload, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
 		if err != nil {

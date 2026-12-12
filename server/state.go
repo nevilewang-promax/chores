@@ -22,12 +22,17 @@ type memberView struct {
 	Minutes int    `json:"minutes"`
 }
 type templateView struct {
-	ID          string `json:"id"`
-	RoomID      string `json:"roomId"`
-	Title       string `json:"title"`
-	Estimate    int    `json:"estimate"`
-	Description string `json:"description"`
-	Icon        string `json:"icon"`
+	Recurrence         string  `json:"recurrence"`
+	RecurrenceWeekday  *int    `json:"recurrenceWeekday"`
+	RecurrenceWeekdays []int   `json:"recurrenceWeekdays"`
+	RecurrenceTimezone *string `json:"recurrenceTimezone"`
+	ID                 string  `json:"id"`
+	RoomID             string  `json:"roomId"`
+	Title              string  `json:"title"`
+	Estimate           int     `json:"estimate"`
+	Description        string  `json:"description"`
+	Icon               string  `json:"icon"`
+	Background         string  `json:"background"`
 }
 type taskView struct {
 	ID          string  `json:"id"`
@@ -41,6 +46,7 @@ type taskView struct {
 	RoomID      *string `json:"roomId"`
 	Description string  `json:"description"`
 	Icon        string  `json:"icon"`
+	Background  string  `json:"background"`
 }
 type itemView struct {
 	ID    string `json:"id"`
@@ -49,6 +55,11 @@ type itemView struct {
 	Price int    `json:"price"`
 	Owned bool   `json:"owned"`
 }
+type rewardView struct {
+	TaskID string `json:"taskId"`
+	Kind   string `json:"kind"`
+	Coins  int    `json:"coins"`
+}
 type stateView struct {
 	Household  *householdView    `json:"household"`
 	Profile    profileView       `json:"profile"`
@@ -56,6 +67,7 @@ type stateView struct {
 	Rooms      []householdView   `json:"rooms"`
 	Templates  []templateView    `json:"templates"`
 	Tasks      []taskView        `json:"tasks"`
+	Rewards    []rewardView      `json:"rewards"`
 	Items      []itemView        `json:"items"`
 	Placements map[string]string `json:"placements"`
 }
@@ -78,7 +90,7 @@ func collect[T any](ctx context.Context, tx pgx.Tx, scan func(pgx.CollectableRow
 func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	result := stateView{
 		Profile: profileView{ID: current.ID}, Members: []memberView{}, Rooms: []householdView{},
-		Templates: []templateView{}, Tasks: []taskView{}, Items: []itemView{}, Placements: map[string]string{},
+		Templates: []templateView{}, Tasks: []taskView{}, Rewards: []rewardView{}, Items: []itemView{}, Placements: map[string]string{},
 	}
 	// Read all panes from one consistent snapshot even when family members work concurrently.
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -125,19 +137,31 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	}
 	result.Templates, err = collect(ctx, tx, func(row pgx.CollectableRow) (templateView, error) {
 		var value templateView
-		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate, &value.Description, &value.Icon)
+		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate, &value.Description, &value.Icon, &value.Background,
+			&value.Recurrence, &value.RecurrenceWeekday, &value.RecurrenceWeekdays, &value.RecurrenceTimezone)
 		return value, err
-	}, "SELECT id::text,room_id::text,title,estimate,description,icon FROM templates WHERE household_id=$1 ORDER BY title,id", household)
+	}, `SELECT id::text,room_id::text,title,estimate,description,icon,background,recurrence,recurrence_weekdays[1],recurrence_weekdays,recurrence_timezone
+ FROM templates WHERE household_id=$1 ORDER BY title,id`, household)
 	if err != nil {
 		return result, err
 	}
 	result.Tasks, err = collect(ctx, tx, func(row pgx.CollectableRow) (taskView, error) {
 		var value taskView
 		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes,
-			&value.RoomID, &value.Description, &value.Icon)
+			&value.RoomID, &value.Description, &value.Icon, &value.Background)
 		return value, err
-	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon
+	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background
  FROM tasks WHERE household_id=$1 ORDER BY due_date,id`, household)
+	if err != nil {
+		return result, err
+	}
+	result.Rewards, err = collect(ctx, tx, func(row pgx.CollectableRow) (rewardView, error) {
+		var value rewardView
+		err := row.Scan(&value.TaskID, &value.Kind, &value.Coins)
+		return value, err
+	}, `SELECT reference,kind,delta FROM ledger
+ WHERE household_id=$1 AND user_id=$2 AND kind IN ('task','creator') AND reward_seen_at IS NULL
+ ORDER BY recorded_at,reference,kind DESC`, household, current.ID)
 	if err != nil {
 		return result, err
 	}

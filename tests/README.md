@@ -35,6 +35,8 @@ node tests/pwa-smoke.mjs
 
 测试使用 WebKit 的 iPhone 13 设备配置，检查登录和注册界面切换、首屏宽度、独立窗口清单、图标、服务工作线程和未捕获的启动错误。
 
+回归确认邮件地址时，以 `VITE_BASE_PATH=/chores/` 构建测试页面，将 `VITE_SUPABASE_URL` 设为测试页面的同源地址，发布到预览服务，再以 `CHORES_TEST_SIGNUP_REDIRECT=1` 运行。测试拦截注册请求并核对回跳地址，无需发送邮件。
+
 ## 两台 iPhone 真机验收
 
 1. 两台 iPhone 用 Safari 打开同一 HTTPS 地址，通过分享菜单添加到主屏幕。分别从图标启动，用不同测试账户登录。

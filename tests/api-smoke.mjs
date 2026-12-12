@@ -88,13 +88,14 @@ async function run() {
   const otherRoom = initialRooms.find((entry) => entry.id !== room.id);
   assert.ok(otherRoom, "Expected a seeded room to move the template into");
   await a.send("/templates", {
-    roomId: room.id, title: templateTitle, estimate: 10, description: templateDescription, icon: "spray",
+    roomId: room.id, title: templateTitle, estimate: 10, description: templateDescription, icon: "spray", background: "sky",
   });
   const template = find((await a.state()).templates, "title", templateTitle);
   assert.equal(template.roomId, room.id);
   assert.equal(template.estimate, 10);
   assert.equal(template.description, templateDescription);
   assert.equal(template.icon, "spray");
+  assert.equal(template.background, "sky");
   const taskBatch = {
     tasks: [
       { title: templateTitle, estimate: 10, dueDate, templateId: template.id },
@@ -119,14 +120,14 @@ async function run() {
   assert.equal(task.roomId, room.id);
   assert.equal(task.description, templateDescription);
   assert.equal(task.icon, "spray");
+  assert.equal(task.background, "sky");
   assert.equal(raceTask.estimate, 35);
   assert.equal(raceTask.description, publishDescription);
   assert.equal(raceTask.roomId, room.id);
   assert.equal(raceTask.icon, "spray");
   assert.deepEqual(find(beforeJoin.templates, "id", template.id), template);
   assert.equal((await b.state()).household, null);
-  await b.send("/rooms/" + room.id, { name: "Cross-household write" },
-    { method: "PATCH", expected: "denied" });
+  await b.send("/rooms", { name: "Room without a household" }, { expected: "denied" });
   await b.send("/tasks/" + task.id + "/claim", {}, { expected: "denied" });
   assert.equal(find((await a.state()).rooms, "id", room.id).name, roomName);
   const { body: invitation } = await a.send("/invite", {});
@@ -141,7 +142,7 @@ async function run() {
 
   const changedTitle = "Clean countertop " + marker;
   await a.send("/templates/" + template.id, {
-    roomId: otherRoom.id, title: changedTitle, estimate: 25, description: "Use a dry cloth.", icon: "broom",
+    roomId: otherRoom.id, title: changedTitle, estimate: 25, description: "Use a dry cloth.", icon: "broom", background: "sand",
   }, { method: "PATCH" });
   const edited = await b.state();
   const movedTemplate = find(edited.templates, "id", template.id);
@@ -149,10 +150,9 @@ async function run() {
   assert.equal(movedTemplate.roomId, otherRoom.id);
   assert.equal(movedTemplate.description, "Use a dry cloth.");
   assert.equal(movedTemplate.icon, "broom");
+  assert.equal(movedTemplate.background, "sand");
   assert.equal(movedTemplate.estimate, 25);
-  await a.send("/templates/" + template.id, undefined, { method: "DELETE" });
-  const snapshot = await b.state();
-  assert.ok(!snapshot.templates.some((entry) => entry.id === template.id));
+  const snapshot = edited;
   assert.deepEqual(find(snapshot.tasks, "id", task.id), task);
   assert.deepEqual(find(snapshot.tasks, "id", raceTask.id), raceTask);
   console.log("PASS template room, description and icon, independent task overrides and snapshots");
@@ -208,20 +208,32 @@ async function run() {
   assert.equal(find((await a.state()).tasks, "id", task.id).status, "open");
   await b.send(taskPath + "/claim", {});
   const [startA, startB] = await Promise.all([a.state(), b.state()]);
+  const maxMinutes = task.estimate * 2;
+  await b.send(taskPath + "/complete", { minutes: maxMinutes + 1 }, { expected: 400 });
   const results = await Promise.all([
-    b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" }),
-    b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" }),
+    b.send(taskPath + "/complete", { minutes: maxMinutes }, { expected: "settled" }),
+    b.send(taskPath + "/complete", { minutes: maxMinutes }, { expected: "settled" }),
   ]);
   assert.ok(results.some((entry) => entry.ok), "At least one completion must succeed");
-  await b.send(taskPath + "/complete", { minutes: 12 }, { expected: "settled" });
+  await b.send(taskPath + "/complete", { minutes: maxMinutes }, { expected: "settled" });
   const [endA, endB] = await Promise.all([a.state(), b.state()]);
   const done = find(endA.tasks, "id", task.id);
   assert.equal(done.status, "completed");
-  assert.equal(done.minutes, 12);
+  assert.equal(done.minutes, maxMinutes);
   assert.equal(endA.profile.balance, startA.profile.balance + 1);
-  assert.equal(endB.profile.balance, startB.profile.balance + 12);
+  assert.equal(endB.profile.balance, startB.profile.balance + maxMinutes);
   assert.equal(find(endA.members, "id", beforeB.profile.id).minutes,
-    find(startA.members, "id", beforeB.profile.id).minutes + 12);
+    find(startA.members, "id", beforeB.profile.id).minutes + maxMinutes);
+  assert.deepEqual(endA.rewards.filter(reward => reward.taskId === task.id), [
+    {taskId: task.id, kind: "creator", coins: 1},
+  ]);
+  assert.deepEqual(endB.rewards.filter(reward => reward.taskId === task.id), [
+    {taskId: task.id, kind: "task", coins: maxMinutes},
+  ]);
+  await b.send("/rewards/seen", {taskId: task.id, kind: "creator"});
+  assert.ok((await a.state()).rewards.some(reward => reward.taskId === task.id));
+  await b.send("/rewards/seen", {taskId: task.id, kind: "task"});
+  assert.ok(!(await b.state()).rewards.some(reward => reward.taskId === task.id));
   console.log("PASS claim, release and exactly-once completion rewards");
 
   const racePath = "/tasks/" + raceTask.id + "/claim";
@@ -242,6 +254,14 @@ async function run() {
   }
   await a.send(secondPath + "/complete", { minutes: 4 });
   const ownAfter = await a.state();
+  assert.deepEqual(ownAfter.rewards.filter(reward => reward.taskId === raceTask.id), [
+    {taskId: raceTask.id, kind: "task", coins: 4},
+    {taskId: raceTask.id, kind: "creator", coins: 1},
+  ]);
+  await a.send("/rewards/seen", {taskId: raceTask.id, kind: "task"});
+  assert.deepEqual((await a.state()).rewards.filter(reward => reward.taskId === raceTask.id), [
+    {taskId: raceTask.id, kind: "creator", coins: 1},
+  ]);
   assert.equal(ownAfter.profile.balance, endA.profile.balance + 5);
   assert.equal(find(ownAfter.members, "id", beforeA.profile.id).minutes,
     find(endA.members, "id", beforeA.profile.id).minutes + 4);
@@ -272,6 +292,71 @@ async function run() {
   await a.send("/place", { itemId: item.id });
   assert.equal((await a.state()).placements[item.slot], item.id);
   console.log("PASS coupon, single charge and room decoration placement");
+
+  const utcDay = new Date();
+  const weekday = utcDay.getUTCDay() || 7;
+  const today = utcDay.toISOString().slice(0, 10);
+  const scheduled = { roomId: room.id, title: "定期验收 " + marker, estimate: 5, recurrenceTimezone: "UTC" };
+  await a.send("/templates", { ...scheduled, recurrence: "daily" });
+  let recurringState = await b.state();
+  const schedule = find(recurringState.templates, "title", scheduled.title);
+  const instances = state => state.tasks.filter(entry => entry.title === scheduled.title);
+  assert.equal(schedule.recurrence, "daily");
+  assert.equal(instances(recurringState).length, 1);
+  assert.equal(instances(recurringState)[0].dueDate, today);
+  const schedulePath = "/templates/" + schedule.id;
+  await Promise.all([
+    a.send(schedulePath, { ...scheduled, recurrence: "daily" }, { method: "PATCH" }),
+    b.send(schedulePath, { ...scheduled, recurrence: "daily" }, { method: "PATCH" }),
+  ]);
+  assert.equal(instances(await b.state()).length, 1);
+  await b.send("/tasks", { tasks: [{ ...scheduled, templateId: schedule.id, dueDate: today }] });
+  assert.equal(instances(await b.state()).length, 2, "Manual publishing must still work on a scheduled day");
+  await a.send(schedulePath, { ...scheduled, recurrence: "none" }, { method: "PATCH" });
+  recurringState = await b.state();
+  assert.equal(find(recurringState.templates, "id", schedule.id).recurrence, "none");
+  assert.equal(instances(recurringState).length, 2);
+
+  const weekly = { ...scheduled, title: "每周验收 " + marker, recurrence: "weekly", background: "lavender" };
+  const otherWeekday = (weekday % 7) + 1;
+  await a.send("/templates", { ...weekly, recurrenceWeekday: 0 }, { expected: 400 });
+  for (const invalid of [[], [0, weekday], [weekday, weekday]]) {
+    await a.send("/templates", { ...weekly, recurrenceWeekdays: invalid }, { expected: 400 });
+  }
+  await a.send("/templates", { ...weekly, recurrenceWeekday: otherWeekday });
+  recurringState = await b.state();
+  const weeklyTemplate = find(recurringState.templates, "title", weekly.title);
+  assert.equal(weeklyTemplate.recurrenceWeekday, otherWeekday);
+  assert.deepEqual(weeklyTemplate.recurrenceWeekdays, [otherWeekday]);
+  assert.ok(!recurringState.tasks.some(entry => entry.title === weekly.title));
+  const selectedWeekdays = [weekday, otherWeekday].sort((a, b) => a - b);
+  const weeklyPath = "/templates/" + weeklyTemplate.id;
+  for (const days of [[...selectedWeekdays].reverse(), selectedWeekdays]) {
+    await a.send(weeklyPath, { ...weekly, recurrenceWeekdays: days }, { method: "PATCH" });
+  }
+  recurringState = await b.state();
+  assert.deepEqual(find(recurringState.templates, "id", weeklyTemplate.id).recurrenceWeekdays, selectedWeekdays);
+  const weeklyInstances = recurringState.tasks.filter(entry => entry.title === weekly.title);
+  assert.equal(weeklyInstances.length, 1);
+  assert.equal(weeklyInstances[0].dueDate, today);
+  assert.equal(weeklyInstances[0].background, "lavender");
+  const automaticTask = weeklyInstances[0];
+  await b.send("/tasks/" + automaticTask.id + "/claim", {});
+  const creatorBefore = await a.state();
+  const assigneeBefore = await b.state();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await b.send("/tasks/" + automaticTask.id + "/complete", { minutes: 5 });
+  }
+  const creatorAfter = await a.state();
+  const assigneeAfter = await b.state();
+  assert.equal(creatorAfter.profile.balance, creatorBefore.profile.balance);
+  assert.equal(assigneeAfter.profile.balance, assigneeBefore.profile.balance + 5);
+  assert.ok(!creatorAfter.rewards.some(reward => reward.taskId === automaticTask.id));
+  assert.deepEqual(assigneeAfter.rewards.filter(reward => reward.taskId === automaticTask.id), [
+    {taskId: automaticTask.id, kind: "task", coins: 5},
+  ]);
+  console.log("PASS automatic tasks award completion coins only, including retries");
+  console.log("PASS daily and multi-day weekly publishing, duplicate protection, manual publish and disabling");
   console.log("PASS live API scenarios for " + householdName);
 }
 

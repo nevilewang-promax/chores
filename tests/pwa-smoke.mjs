@@ -19,7 +19,25 @@ try {
   await page.getByRole("main", { name: "家务小屋", exact: true }).waitFor();
   await page.getByRole("button", { name: "创建账号", exact: true }).click();
   await page.getByLabel("昵称", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "已有账号，去登录", exact: true }).click();
+  if (process.env.CHORES_TEST_SIGNUP_REDIRECT) {
+    const signupPath = /\/auth\/v1\/signup(?:\?|$)/;
+    await page.route(signupPath, (route) => route.fulfill({
+      status: 200,
+      json: { id: "00000000-0000-4000-8000-000000000001", aud: "authenticated", email: "signup@example.test" },
+    }));
+    await page.getByLabel("昵称", { exact: true }).fill("测试");
+    await page.getByLabel("邮箱", { exact: true }).fill("signup@example.test");
+    await page.getByLabel("密码", { exact: true }).fill("DemoSignUp123");
+    const [signup] = await Promise.all([
+      page.waitForRequest(request => request.method() === "POST" && signupPath.test(request.url()), { timeout: 10000 }),
+      page.getByRole("button", { name: "注册", exact: true }).click(),
+    ]);
+    assert.equal(new URL(signup.url()).searchParams.get("redirect_to"), new URL("./", page.url()).href);
+    console.log("PASS signup confirmation explicitly returns to the PWA base path");
+    await page.reload();
+  } else {
+    await page.getByRole("button", { name: "已有账号，去登录", exact: true }).click();
+  }
   await page.getByRole("button", { name: "登录", exact: true }).waitFor();
   const shell = await page.evaluate(() => ({
     manifestURL: document.querySelector('link[rel="manifest"]')?.href,
