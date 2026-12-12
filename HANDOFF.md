@@ -1,15 +1,19 @@
 # 家务小屋交接
 
-## 开工方式
+## 0.3.0 发布范围
 
-工作区是 `D:\家务软件`，GitHub 仓库是 `nevilewang-promax/chores`。先读 `AGENTS.md`、`README.md` 和本文件，再检查 `git status --short --branch`。
-
-新聊天的主 Agent 兼任产品经理，负责需求、集成和验收。小改动由主 Agent 直接处理。用户明确要求并行时，分别委派设计 Agent 做界面、工程 Agent 做实现、测试 Agent 做回归，再由主 Agent 汇总和验收。
+- 优化分支 `codex/v0.3.0-optimization` 从 `caa5ab9` 创建。本轮版本为 `0.3.0`。
+- `web/src/main.tsx` 负责会话和导航，`Account.tsx` 负责账号与家庭表单，`useHomeState.ts` 管理刷新和写入。轮询每 10 秒检查一次，已有读取时跳过，写入时取消旧读取。
+- 底部导航为主页、领任务、家务库、我的，中央加号可在任一页快速发布并保留当前页面。`Profile.tsx` 展示金币、本周贡献、记录、家庭邀请、兑换券与个人资料，新建家庭后自动打开邀请面板。
+- `Swipe.tsx` 处理指针和方向键，`Tasks.tsx` 决定跳过、认领、放回和完成。认领卡与图标共用背景色。手动发布使用设备日期，定期任务使用模板时区，周统计按 UTC。
+- 主页使用 Three.js，`web/src/studio/` 下的 Apartment、Fixtures、Furniture、World 和 layout 分别负责硬装、厨卫、商品、镜头手势和摆放规则。登录页保留轻量插画。渲染需要 WebGL 2。家具可长按编辑，20 厘米网格自动吸附，四角图标用于取消、旋转、收回和确认。
+- 迁移 `007_studio_furniture.sql` 为旧家具分配坐标并增加 6 件商品。服务端 `furniture.go` 校验坐标、碰撞和共享仓库归属。发布前检查旧版部署脚本，历史探针写死了 6 件商品，迁移脚本只到 006。
+- `server/state.go` 在同一个只读快照中批量读取家庭数据。`rooms.go` 的 `choreInput` 负责模板与任务共用字段校验。自动发布只奖励完成人，手动发布另奖发布人 1 币。
 
 ## 当前进度
 
 - React + TypeScript + Vite PWA，Go API，Supabase Auth + PostgreSQL。
-- 已实现家庭邀请、滑卡认领、按耗时发币、共享客厅和家具商店、按房间管理家务模板，以及从主页快速发布。
+- 已实现家庭邀请、滑卡认领、按耗时发币、共享客厅和家具商店、按房间管理家务模板，以及从底部导航快速发布。
 - 「定期家务」支持每天或每周指定日期，卡片显示频率，后端防止同一模板同一天重复自动发布。
 - 公网入口 [fishfolio.uk/chores](https://fishfolio.uk/chores) 跳转到 `https://app.fishfolio.uk/chores/`。Go 服务运行在这台电脑上，通过 Cloudflare Tunnel 提供访问。线上已部署家务库、邮箱确认回跳和定期家务。
 
@@ -20,11 +24,17 @@
 - 数据库按编号补齐迁移。`004` 更新每周指定日期，`005` 添加家务背景，`006` 保存奖励的已读状态。`006` 将历史奖励标为已读，发布后只为新完成记录弹窗。
 - 线上沿用本机 Cloudflare Tunnel。生产前端用 `VITE_BASE_PATH=/chores/` 构建，API 保持同源。线上数据库与本地试用库分别维护。
 
+## 0.2.0 发布验证
+
+- 2026-12-12 已部署提交 `caa5ab9`。生产数据库已补齐迁移至 `006`。公网入口跳转、健康接口、新版资源、PWA manifest 与 service worker 均通过检查。
+- 首次关闭本机临时配置进程时，Windows 一并结束了源站进程，导致公网短暂返回 502。随后以独立进程重启，复查公网入口和健康接口均已恢复。当时源站监听 `127.0.0.1:18776`。
+- 结算顺序、待确认通知和耗时限制已通过本地隔离库回归。该版本的线上登录后结算未单独验收，未创建 `v0.2.0` 标签。
+
 ## 本地测试
 
 - 本地试用地址为 [127.0.0.1:4173](http://127.0.0.1:4173/)。本地测试账号为 `a@home.test` 和 `b@home.test`，密码均为 `DemoHome123`。可用普通窗口和无痕窗口验证双人流程。
-- 测试最新代码前，确认本地测试库已按顺序应用 `001` 至 `006`，重建并重启本地 Go API，再构建 `web/dist`。
-- 本机的 `.local/trial.mjs` 提供模拟登录和 API 代理，`.local/verify-task-rewards.ps1` 使用隔离数据库验证奖励和其他 API 功能。`.local/` 由 Git 忽略。通用步骤见 [README.md](README.md) 和 [测试说明](tests/README.md)。
+- 测试最新代码前，确认本地测试库已按顺序应用 `001` 至 `007`，重建并重启本地 Go API，再构建 `web/dist`。
+- 本机的 `.local/trial.mjs` 提供模拟登录和 API 代理，优先用 `server/integration_test.go` 在临时数据库运行当前代码的完整 API 回归，命令见测试说明。旧版 `.local/verify-*.ps1` 引用固定的二进制和迁移清单。`.local/` 由 Git 忽略。通用步骤见 [README.md](README.md) 和 [测试说明](tests/README.md)。
 
 ## 发布规则
 

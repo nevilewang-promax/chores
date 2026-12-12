@@ -31,13 +31,7 @@ func main() {
 			log.Fatalf("%s is required", key)
 		}
 	}
-	config, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	// Unnamed extended queries also work with Supabase transaction pooling.
-	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
-	db, err := pgxpool.NewWithConfig(ctx, config)
+	db, err := openDatabase(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -85,4 +79,14 @@ func main() {
 	if err := <-shutdown; err != nil {
 		log.Printf("Shutdown: %v", err)
 	}
+}
+
+func openDatabase(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	// Unnamed extended queries also work with Supabase transaction pooling.
+	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	return pgxpool.NewWithConfig(ctx, config)
 }

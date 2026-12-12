@@ -26,7 +26,11 @@ func createRoom(ctx context.Context, tx pgx.Tx, household string, payload []byte
 
 type templateInput struct {
 	recurrenceInput
-	RoomID      string
+	choreInput
+	RoomID string
+}
+
+type choreInput struct {
 	Title       string
 	Estimate    int
 	Description *string
@@ -36,7 +40,16 @@ type templateInput struct {
 
 var iconName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-func validateChoreDetails(description, icon, background *string) error {
+func (input *choreInput) validate() error {
+	title, err := clean(input.Title, 120)
+	if err != nil {
+		return err
+	}
+	input.Title = title
+	if input.Estimate < 1 || input.Estimate > 1440 {
+		return bad("预计时长应为 1 到 1440 分钟")
+	}
+	description, icon, background := input.Description, input.Icon, input.Background
 	if background != nil {
 		switch *background {
 		case "default", "mint", "sky", "lavender", "peach", "sand":
@@ -71,30 +84,23 @@ func findRoom(ctx context.Context, tx pgx.Tx, household, id string) (string, err
 	return room, err
 }
 
-func insertTemplate(ctx context.Context, tx pgx.Tx, household, room, title string, estimate int, description, icon, background *string) (string, error) {
+func insertTemplate(ctx context.Context, tx pgx.Tx, household, room string, input choreInput) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO templates(household_id,room_id,title,estimate,description,icon,background)
  VALUES($1,$2,$3,$4,coalesce($5,''),coalesce($6,'spark'),coalesce($7,'default')) RETURNING id::text`,
-		household, room, title, estimate, description, icon, background).Scan(&id)
+		household, room, input.Title, input.Estimate, input.Description, input.Icon, input.Background).Scan(&id)
 	return id, err
 }
 
 func changeTemplate(ctx context.Context, tx pgx.Tx, actor, household, method, id string, payload []byte) error {
-	if method == http.MethodPost && id != "/api/templates" || method != http.MethodPost && !validID(id) {
+	if method == http.MethodPatch && !validID(id) {
 		return missing("模板不存在")
 	}
 	var input templateInput
 	if err := decode(payload, &input); err != nil {
 		return err
 	}
-	title, err := clean(input.Title, 120)
-	if err != nil {
-		return err
-	}
-	if input.Estimate < 1 || input.Estimate > 1440 {
-		return bad("预计时长应为 1 到 1440 分钟")
-	}
-	if err = validateChoreDetails(input.Description, input.Icon, input.Background); err != nil {
+	if err := input.validate(); err != nil {
 		return err
 	}
 	room, err := findRoom(ctx, tx, household, input.RoomID)
@@ -102,7 +108,7 @@ func changeTemplate(ctx context.Context, tx pgx.Tx, actor, household, method, id
 		return err
 	}
 	if method == http.MethodPost {
-		id, err = insertTemplate(ctx, tx, household, room, title, input.Estimate, input.Description, input.Icon, input.Background)
+		id, err = insertTemplate(ctx, tx, household, room, input.choreInput)
 		if err != nil {
 			return err
 		}
@@ -110,7 +116,7 @@ func changeTemplate(ctx context.Context, tx pgx.Tx, actor, household, method, id
 	}
 	result, err := tx.Exec(ctx, `UPDATE templates SET room_id=$1,title=$2,estimate=$3,
  description=coalesce($4,description),icon=coalesce($5,icon),background=coalesce($6,background)
- WHERE id=$7 AND household_id=$8`, room, title, input.Estimate, input.Description, input.Icon, input.Background, id, household)
+ WHERE id=$7 AND household_id=$8`, room, input.Title, input.Estimate, input.Description, input.Icon, input.Background, id, household)
 	if err == nil && result.RowsAffected() == 0 {
 		return missing("模板不存在")
 	}

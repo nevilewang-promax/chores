@@ -1,51 +1,8 @@
 import {useEffect, useRef, useState} from 'react'
-import type {FormEvent, PointerEvent, ReactNode} from 'react'
+import type {FormEvent} from 'react'
 import type {Action, HomeState, Task} from './api'
-import {TaskIcon} from './TaskEditor'
-
-type SwipeAction = {label:string;run:()=>void}
-
-function Swipe({left,right,busy,compact=false,children}:{left:SwipeAction;right:SwipeAction;busy:boolean;compact?:boolean;children:ReactNode}) {
-  const swipeThreshold = 65
-  const start = useRef<{x:number;y:number}|null>(null)
-  const [offset,setOffset] = useState(0)
-  const progress = Math.min(Math.abs(offset)/swipeThreshold,1)
-  function down(event:PointerEvent<HTMLDivElement>) {
-    if (busy || !event.isPrimary || event.button !== 0) return
-    start.current = {x:event.clientX,y:event.clientY}
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-  function move(event:PointerEvent<HTMLDivElement>) {
-    if (start.current) setOffset(Math.max(-120,Math.min(120,event.clientX-start.current.x)))
-  }
-  function reset() {
-    start.current = null
-    setOffset(0)
-  }
-  function end(event:PointerEvent<HTMLDivElement>) {
-    const point = start.current
-    reset()
-    if (!point) return
-    const distance = event.clientX-point.x
-    if (busy || Math.abs(distance)<swipeThreshold || Math.abs(event.clientY-point.y)>Math.abs(distance)) return
-    (distance>0 ? right : left).run()
-  }
-  return <div className={compact ? 'swipe-row' : 'swipe-card'} tabIndex={0} aria-label={`左滑或按左方向键${left.label}，右滑或按右方向键${right.label}`}
-    style={{transform:`translateX(${offset}px) rotate(${compact ? 0 : offset/24}deg)`}}
-    onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={reset} onLostPointerCapture={reset}
-    onKeyDown={event=>{
-      if (event.key!=='ArrowLeft' && event.key!=='ArrowRight') return
-      event.preventDefault()
-      if (!busy && !event.repeat) (event.key==='ArrowLeft' ? left : right).run()
-    }}>
-      <div className={compact ? 'swipe-row-content' : 'swipe-content'} style={{opacity:1-progress,filter:`blur(${progress*6}px)`}}>
-        {children}
-      </div>
-      <div className="swipe-feedback" data-direction={offset<0 ? 'left' : 'right'} aria-hidden="true" style={{opacity:progress}}>
-        {offset<0 ? `← ${left.label}` : `${right.label} →`}
-      </div>
-  </div>
-}
+import {TaskIcon} from './TaskIcon'
+import {Swipe} from './Swipe'
 
 function useIdleSwipeHint() {
   const [idle,setIdle] = useState(false)
@@ -67,8 +24,8 @@ function useIdleSwipeHint() {
   return idle
 }
 
-function ClaimCard({task,roomName,publisher,skip,claim,busy,idle}:{task:Task;roomName?:string;publisher?:string;skip:()=>void;claim:()=>void;busy:boolean;idle:boolean}) {
-  return <div className="cardshell">
+function ClaimCard({task,roomName,publisher,skip,claim,busy,idle}:{task:Task;roomName?:string;publisher?:string;skip:()=>void;claim:()=>Promise<boolean>;busy:boolean;idle:boolean}) {
+  return <div className="cardshell" data-chore-background={task.background ?? 'default'}>
     <Swipe left={{label:'跳过',run:skip}} right={{label:'认领',run:claim}} busy={busy}>
       <div className="swipe-summary">
         <div className="swipe-icon"><TaskIcon icon={task.icon} background={task.background}/></div>
@@ -107,7 +64,7 @@ export function Tasks({state,run,busy,error}:{state:HomeState;run:Action;busy:bo
     <section aria-labelledby="claim-tasks-title">
       <h2 className="task-section-title" id="claim-tasks-title">认领任务</h2>
       {task ? (
-        <ClaimCard key={task.id} task={task} roomName={state.rooms.find(room=>room.id===task.roomId)?.name} publisher={state.members.find(member=>member.id===task.creatorId)?.name} busy={busy} idle={showSwipeHints} skip={()=>setSkipped([...skipped,task.id])} claim={()=>void run('/api/tasks/'+task.id+'/claim',{})}/>
+        <ClaimCard key={task.id} task={task} roomName={state.rooms.find(room=>room.id===task.roomId)?.name} publisher={state.members.find(member=>member.id===task.creatorId)?.name} busy={busy} idle={showSwipeHints} skip={()=>setSkipped([...skipped,task.id])} claim={()=>run('/api/tasks/'+task.id+'/claim',{})}/>
       ) : <div className="empty">
         <p>{openTasks.length ? '已经看过所有待认领家务。' : '目前没有待认领家务。'}</p>
         {!!openTasks.length && <button className="secondary" onClick={()=>setSkipped([])}>重新查看</button>}

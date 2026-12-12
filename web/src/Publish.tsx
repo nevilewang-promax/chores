@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import type {FormEvent,PointerEvent} from 'react'
 import {Sheet} from './Sheet'
-import {TaskEditor,TaskIcon,selectedWeekdays,weekdays} from './TaskEditor'
+import {TaskIcon} from './TaskIcon'
+import {TaskEditor,selectedWeekdays,weekdays} from './TaskEditor'
 import type {RoomTaskProps,TaskEdit} from './TaskEditor'
 
 type Gesture = {id:number; x:number; y:number; horizontal:boolean}

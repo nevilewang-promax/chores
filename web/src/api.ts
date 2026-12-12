@@ -8,7 +8,9 @@ export type Template = {
   id:string; roomId:string; title:string; description:string; icon:string; background?:ChoreBackground; estimate:number
   recurrence?:Recurrence; recurrenceWeekday?:number|null; recurrenceWeekdays?:number[]|null; recurrenceTimezone?:string|null
 }
-export type Item = {id:string; title:string; slot:string; price:number; owned:boolean}
+export type Item = {id:string; title:string; slot:string; price:number; owned:boolean; width:number; depth:number}
+export type OwnedItem = {itemId:string; ownerId:string}
+export type Placement = OwnedItem & {x:number; z:number; rotation:number}
 export type TaskReward = {taskId:string; kind:'task'|'creator'; coins:number}
 export type HomeState = {
   household:{id:string; name:string}|null
@@ -19,6 +21,8 @@ export type HomeState = {
   tasks:Task[]
   rewards?:TaskReward[]
   items:Item[]
+  furniture:Placement[]
+  inventory:OwnedItem[]
   placements:Record<string,string>
 }
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -26,9 +30,9 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY
 export const auth = url && key ? createClient(url, key).auth : null
 const apiBase = (import.meta.env.VITE_API_URL || import.meta.env.BASE_URL).replace(/\/$/, '')
 
-export async function api<T>(token:string, path:string, method='GET', data?:unknown):Promise<T> {
+export async function api<T>(token:string, path:string, method='GET', data?:unknown, signal?:AbortSignal):Promise<T> {
   const response = await fetch(apiBase+path, {
-    method,
+    method, signal,
     headers: {
       Authorization: 'Bearer '+token,
       ...(method === 'GET' ? {} : {'Idempotency-Key':crypto.randomUUID()}),

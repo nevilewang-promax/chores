@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react'
 import type {Action,HomeState} from './api'
-import {TaskIcon} from './TaskEditor'
+import {TaskIcon} from './TaskIcon'
 
 export function TaskRewards({state,run,busy,error}:{state:HomeState;run:Action;busy:boolean;error:string}) {
   const ref = useRef<HTMLDialogElement>(null)

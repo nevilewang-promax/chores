@@ -89,12 +89,6 @@
   font-size: 21px;
 }
 
-[data-chore-background="mint"] { --chore-background: #d7eddf; }
-[data-chore-background="sky"] { --chore-background: #dbebfa; }
-[data-chore-background="lavender"] { --chore-background: #e9e0f7; }
-[data-chore-background="peach"] { --chore-background: #f7e0da; }
-[data-chore-background="sand"] { --chore-background: #f4e8c9; }
-
 .room-icon-trigger[data-chore-background]:not([data-chore-background="default"]),
 .room-task-icon[data-chore-background]:not([data-chore-background="default"]) {
   background: var(--chore-background);

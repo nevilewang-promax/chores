@@ -24,28 +24,19 @@ func (s *server) redeem(ctx context.Context, tx pgx.Tx, userID, household string
 	return err
 }
 
-func changeItem(ctx context.Context, tx pgx.Tx, userID, household, path string, payload []byte) error {
+func purchaseItem(ctx context.Context, tx pgx.Tx, userID, household string, payload []byte) error {
 	var input struct{ ItemID string }
 	if err := decode(payload, &input); err != nil {
 		return err
 	}
-	var slot string
 	var price int
 	var owned bool
-	err := tx.QueryRow(ctx, `SELECT slot,price,EXISTS(SELECT 1 FROM purchases WHERE item_id=catalog_items.id AND household_id=$1 AND user_id=$2)
-  FROM catalog_items WHERE id=$3`, household, userID, input.ItemID).Scan(&slot, &price, &owned)
+	err := tx.QueryRow(ctx, `SELECT price,EXISTS(SELECT 1 FROM purchases WHERE item_id=catalog_items.id AND household_id=$1 AND user_id=$2)
+  FROM catalog_items WHERE id=$3`, household, userID, input.ItemID).Scan(&price, &owned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing("装饰不存在")
 	}
 	if err != nil {
-		return err
-	}
-	if path == "/api/place" {
-		if !owned {
-			return bad("请先购买此装饰")
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO placements(household_id,user_id,slot,item_id) VALUES($1,$2,$3,$4)
-   ON CONFLICT (household_id,slot) DO UPDATE SET user_id=excluded.user_id,item_id=excluded.item_id`, household, userID, slot, input.ItemID)
 		return err
 	}
 	if owned {

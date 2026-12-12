@@ -1,6 +1,8 @@
 import {useRef,useState} from 'react'
 import type {FormEvent,PointerEvent} from 'react'
 import type {Action, ChoreBackground, HomeState, Template} from './api'
+import {today} from './api'
+import {TaskIcon,taskIcons,backgrounds} from './TaskIcon'
 import {Sheet} from './Sheet'
 import './room-tasks.css'
 import './room-task-editor.css'
@@ -61,33 +63,6 @@ function Duration({value,max,onChange}:{value:number;max:number;onChange:(minute
   </div>
 }
 
-const taskIcons = [
-  {id:'spark',symbol:'✧',label:'日常'},
-  {id:'broom',symbol:'🧹',label:'扫除'},
-  {id:'dish',symbol:'🍽️',label:'餐具'},
-  {id:'laundry',symbol:'👕',label:'洗衣'},
-  {id:'plant',symbol:'🌿',label:'绿植'},
-  {id:'trash',symbol:'🗑️',label:'清理'},
-  {id:'bed',symbol:'🛏️',label:'床铺'},
-  {id:'window',symbol:'🪟',label:'门窗'},
-  {id:'cooking',symbol:'🍳',label:'做饭'},
-  {id:'pet',symbol:'🐾',label:'照顾宠物'},
-]
-
-const backgrounds: {id:ChoreBackground;label:string}[] = [
-  {id:'default',label:'默认'},
-  {id:'mint',label:'薄荷绿'},
-  {id:'sky',label:'天空蓝'},
-  {id:'lavender',label:'薰衣草紫'},
-  {id:'peach',label:'蜜桃粉'},
-  {id:'sand',label:'暖沙黄'},
-]
-
-export function TaskIcon({icon,background}:{icon?:string;background?:ChoreBackground}) {
-  const match = taskIcons.find(option=>option.id===icon)
-  return <span className="room-task-icon" data-chore-background={background} aria-hidden="true">{match?.symbol ?? taskIcons[0].symbol}</span>
-}
-
 const editorTitle:Record<TaskEdit['kind'],string> = {
   quick:'快速发布家务',
   create:'新建模板',
@@ -107,7 +82,8 @@ export function TaskEditor({state,run,busy,error,mode,close}:RoomTaskProps & {mo
   const [roomId,setRoomId] = useState(template?.roomId ?? ('roomId' in mode ? mode.roomId : ''))
   const [saveAsTemplate,setSaveAsTemplate] = useState(false)
   const [days,setDays] = useState(()=>selectedWeekdays(template))
-  const recurrence = days.length ? 'weekly' : 'none'
+  const recurrence = days.length === 7 ? 'daily' : days.length ? 'weekly' : 'none'
+  const scheduleChanged = days.join(',') !== selectedWeekdays(template).join(',')
   const descriptionLength = Array.from(description).length
   const descriptionTooLong = descriptionLength > descriptionLimit
 
@@ -118,15 +94,16 @@ export function TaskEditor({state,run,busy,error,mode,close}:RoomTaskProps & {mo
     const saved = isPublishing
       ? await run('/api/tasks',{tasks:[{
         ...details,
+        dueDate:today(),
         roomId:roomId || undefined,
         templateId:mode.kind==='publish' ? mode.template.id : undefined,
         saveAsTemplate:mode.kind==='quick' && Boolean(roomId) && saveAsTemplate,
       }]})
       : await run(mode.kind==='edit' ? '/api/templates/'+mode.template.id : '/api/templates',
         {
-          ...details,roomId,recurrence,
-          recurrenceWeekdays:recurrence==='weekly' ? days : undefined,
-          recurrenceTimezone:recurrence==='none' ? undefined :
+          ...details,roomId,recurrence:scheduleChanged ? recurrence : undefined,
+          recurrenceWeekdays:scheduleChanged && recurrence==='weekly' ? days : undefined,
+          recurrenceTimezone:!scheduleChanged || recurrence==='none' ? undefined :
             template?.recurrenceTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         }, mode.kind==='edit' ? 'PATCH' : 'POST')
     if (saved) close()
@@ -202,14 +179,4 @@ export function TaskEditor({state,run,busy,error,mode,close}:RoomTaskProps & {mo
       <button type="button" className="room-background-done" onClick={()=>setChoosingIcon(false)}>完成</button>
     </Sheet>}
   </Sheet>
-}
-
-export function QuickTask(props:RoomTaskProps) {
-  const [open,setOpen] = useState(false)
-  return <>
-    <button className="quick-task-trigger" type="button" aria-label="快速发布家务" title="快速发布家务" onClick={()=>setOpen(true)} disabled={props.busy}>
-      <span aria-hidden="true">＋</span>
-    </button>
-    {open && <TaskEditor {...props} mode={{kind:'quick'}} close={()=>setOpen(false)}/>}
-  </>
 }

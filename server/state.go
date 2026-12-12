@@ -49,11 +49,24 @@ type taskView struct {
 	Background  string  `json:"background"`
 }
 type itemView struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Slot  string `json:"slot"`
-	Price int    `json:"price"`
-	Owned bool   `json:"owned"`
+	ID    string  `json:"id"`
+	Title string  `json:"title"`
+	Slot  string  `json:"slot"`
+	Price int     `json:"price"`
+	Owned bool    `json:"owned"`
+	Width float64 `json:"width"`
+	Depth float64 `json:"depth"`
+}
+type inventoryView struct {
+	ItemID  string `json:"itemId"`
+	OwnerID string `json:"ownerId"`
+}
+type furnitureView struct {
+	inventoryView
+	X        float64 `json:"x"`
+	Z        float64 `json:"z"`
+	Rotation int     `json:"rotation"`
+	slot     string
 }
 type rewardView struct {
 	TaskID string `json:"taskId"`
@@ -69,26 +82,24 @@ type stateView struct {
 	Tasks      []taskView        `json:"tasks"`
 	Rewards    []rewardView      `json:"rewards"`
 	Items      []itemView        `json:"items"`
+	Inventory  []inventoryView   `json:"inventory"`
+	Furniture  []furnitureView   `json:"furniture"`
 	Placements map[string]string `json:"placements"`
 }
 
-func collect[T any](ctx context.Context, tx pgx.Tx, scan func(pgx.CollectableRow) (T, error), query string, args ...any) ([]T, error) {
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	values, err := pgx.CollectRows(rows, scan)
-	if err != nil {
-		return nil, err
-	}
-	if values == nil {
-		values = []T{}
-	}
-	return values, nil
+func queueRows[T any](batch *pgx.Batch, dest *[]T, scan pgx.RowToFunc[T], query string, args ...any) {
+	batch.Queue(query, args...).Query(func(rows pgx.Rows) error {
+		values, err := pgx.CollectRows(rows, scan)
+		if err == nil && values != nil {
+			*dest = values
+		}
+		return err
+	})
 }
 
 func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	result := stateView{
+		Inventory: []inventoryView{}, Furniture: []furnitureView{},
 		Profile: profileView{ID: current.ID}, Members: []memberView{}, Rooms: []householdView{},
 		Templates: []templateView{}, Tasks: []taskView{}, Rewards: []rewardView{}, Items: []itemView{}, Placements: map[string]string{},
 	}
@@ -98,24 +109,25 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
 		return result, err
 	}
 	defer tx.Rollback(ctx)
-	if err = tx.QueryRow(ctx, "SELECT name FROM profiles WHERE id=$1", current.ID).Scan(&result.Profile.Name); err != nil {
-		return result, err
-	}
-	household, err := householdID(ctx, tx, current.ID)
+	var householdID, householdName *string
+	err = tx.QueryRow(ctx, `SELECT p.name,h.id::text,h.name
+ FROM profiles p LEFT JOIN household_members m ON m.user_id=p.id
+ LEFT JOIN households h ON h.id=m.household_id WHERE p.id=$1`, current.ID).
+		Scan(&result.Profile.Name, &householdID, &householdName)
 	if err != nil {
 		return result, err
 	}
-	if household == "" {
+	if householdID == nil {
 		return result, tx.Commit(ctx)
 	}
-	result.Household = &householdView{ID: household}
-	if err = tx.QueryRow(ctx, "SELECT name FROM households WHERE id=$1", household).Scan(&result.Household.Name); err != nil {
-		return result, err
-	}
-	if err = tx.QueryRow(ctx, "SELECT coalesce(sum(delta),0) FROM ledger WHERE household_id=$1 AND user_id=$2", household, current.ID).Scan(&result.Profile.Balance); err != nil {
-		return result, err
-	}
-	result.Members, err = collect(ctx, tx, func(row pgx.CollectableRow) (memberView, error) {
+	household := *householdID
+	result.Household = &householdView{ID: household, Name: *householdName}
+
+	// Pipeline the independent reads on the same connection and snapshot.
+	batch := &pgx.Batch{}
+	batch.Queue("SELECT coalesce(sum(delta),0) FROM ledger WHERE household_id=$1 AND user_id=$2", household, current.ID).
+		QueryRow(func(row pgx.Row) error { return row.Scan(&result.Profile.Balance) })
+	queueRows(batch, &result.Members, func(row pgx.CollectableRow) (memberView, error) {
 		var value memberView
 		err := row.Scan(&value.ID, &value.Name, &value.Minutes)
 		return value, err
@@ -124,67 +136,55 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
  LEFT JOIN tasks t ON t.household_id=m.household_id AND t.assignee_id=m.user_id
   AND t.completed_at >= date_trunc('week',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
  WHERE m.household_id=$1 GROUP BY p.id,p.name ORDER BY p.name,p.id`, household)
-	if err != nil {
-		return result, err
-	}
-	result.Rooms, err = collect(ctx, tx, func(row pgx.CollectableRow) (householdView, error) {
+	queueRows(batch, &result.Rooms, func(row pgx.CollectableRow) (householdView, error) {
 		var value householdView
 		err := row.Scan(&value.ID, &value.Name)
 		return value, err
 	}, "SELECT id::text,name FROM rooms WHERE household_id=$1 ORDER BY name,id", household)
-	if err != nil {
-		return result, err
-	}
-	result.Templates, err = collect(ctx, tx, func(row pgx.CollectableRow) (templateView, error) {
+	queueRows(batch, &result.Templates, func(row pgx.CollectableRow) (templateView, error) {
 		var value templateView
 		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate, &value.Description, &value.Icon, &value.Background,
 			&value.Recurrence, &value.RecurrenceWeekday, &value.RecurrenceWeekdays, &value.RecurrenceTimezone)
 		return value, err
 	}, `SELECT id::text,room_id::text,title,estimate,description,icon,background,recurrence,recurrence_weekdays[1],recurrence_weekdays,recurrence_timezone
  FROM templates WHERE household_id=$1 ORDER BY title,id`, household)
-	if err != nil {
-		return result, err
-	}
-	result.Tasks, err = collect(ctx, tx, func(row pgx.CollectableRow) (taskView, error) {
+	queueRows(batch, &result.Tasks, func(row pgx.CollectableRow) (taskView, error) {
 		var value taskView
 		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes,
 			&value.RoomID, &value.Description, &value.Icon, &value.Background)
 		return value, err
 	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background
  FROM tasks WHERE household_id=$1 ORDER BY due_date,id`, household)
-	if err != nil {
-		return result, err
-	}
-	result.Rewards, err = collect(ctx, tx, func(row pgx.CollectableRow) (rewardView, error) {
+	queueRows(batch, &result.Rewards, func(row pgx.CollectableRow) (rewardView, error) {
 		var value rewardView
 		err := row.Scan(&value.TaskID, &value.Kind, &value.Coins)
 		return value, err
 	}, `SELECT reference,kind,delta FROM ledger
  WHERE household_id=$1 AND user_id=$2 AND kind IN ('task','creator') AND reward_seen_at IS NULL
  ORDER BY recorded_at,reference,kind DESC`, household, current.ID)
-	if err != nil {
-		return result, err
-	}
-	result.Items, err = collect(ctx, tx, func(row pgx.CollectableRow) (itemView, error) {
+	queueRows(batch, &result.Items, func(row pgx.CollectableRow) (itemView, error) {
 		var value itemView
-		err := row.Scan(&value.ID, &value.Title, &value.Slot, &value.Price, &value.Owned)
+		err := row.Scan(&value.ID, &value.Title, &value.Slot, &value.Price, &value.Owned, &value.Width, &value.Depth)
 		return value, err
-	}, `SELECT c.id,c.title,c.slot,c.price,p.item_id IS NOT NULL FROM catalog_items c
+	}, `SELECT c.id,c.title,c.slot,c.price,p.item_id IS NOT NULL,c.width,c.depth FROM catalog_items c
  LEFT JOIN purchases p ON p.item_id=c.id AND p.household_id=$1 AND p.user_id=$2 ORDER BY c.price,c.id`, household, current.ID)
-	if err != nil {
-		return result, err
-	}
-	type placement struct{ slot, item string }
-	placements, err := collect(ctx, tx, func(row pgx.CollectableRow) (placement, error) {
-		var value placement
-		err := row.Scan(&value.slot, &value.item)
+	queueRows(batch, &result.Inventory, func(row pgx.CollectableRow) (inventoryView, error) {
+		var value inventoryView
+		err := row.Scan(&value.ItemID, &value.OwnerID)
 		return value, err
-	}, "SELECT slot,item_id FROM placements WHERE household_id=$1", household)
-	if err != nil {
-		return result, err
+	}, "SELECT item_id,user_id::text FROM purchases WHERE household_id=$1 ORDER BY item_id,user_id", household)
+	queueRows(batch, &result.Furniture, func(row pgx.CollectableRow) (furnitureView, error) {
+		var value furnitureView
+		err := row.Scan(&value.slot, &value.ItemID, &value.OwnerID, &value.X, &value.Z, &value.Rotation)
+		return value, err
+	}, `SELECT slot,item_id,user_id::text,x,z,rotation FROM placements
+ WHERE household_id=$1 ORDER BY placed_at,item_id,user_id`, household)
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return result, fmt.Errorf("read state snapshot: %w", err)
 	}
-	for _, value := range placements {
-		result.Placements[value.slot] = value.item
+	// Older clients can display only the most recently placed item in each slot.
+	for _, value := range result.Furniture {
+		result.Placements[value.slot] = value.ItemID
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return result, fmt.Errorf("commit state snapshot: %w", err)

@@ -11,14 +11,10 @@ import (
 func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, payload []byte) error {
 	var input struct {
 		Tasks []struct {
-			Title          string
-			Estimate       int
+			choreInput
 			DueDate        string
 			TemplateID     *string
 			RoomID         *string
-			Description    *string
-			Icon           *string
-			Background     *string
 			SaveAsTemplate bool
 		}
 	}
@@ -30,12 +26,8 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 	}
 	today := time.Now().UTC().Format(time.DateOnly)
 	for _, task := range input.Tasks {
-		title, err := clean(task.Title, 120)
-		if err != nil {
+		if err := task.validate(); err != nil {
 			return err
-		}
-		if task.Estimate < 1 || task.Estimate > 1440 {
-			return bad("预计时长应为 1 到 1440 分钟")
 		}
 		if task.DueDate == "" {
 			task.DueDate = today
@@ -43,9 +35,6 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 		dueDate, err := time.Parse(time.DateOnly, task.DueDate)
 		if err != nil || dueDate.Year() < 1900 {
 			return bad("请选择有效日期")
-		}
-		if err = validateChoreDetails(task.Description, task.Icon, task.Background); err != nil {
-			return err
 		}
 		var template *string
 		if task.TemplateID != nil && *task.TemplateID != "" {
@@ -87,7 +76,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			if room == nil {
 				return bad("另存为模板前请选择房间")
 			}
-			savedID, err := insertTemplate(ctx, tx, household, *room, title, task.Estimate, task.Description, task.Icon, task.Background)
+			savedID, err := insertTemplate(ctx, tx, household, *room, task.choreInput)
 			if err != nil {
 				return err
 			}
@@ -95,7 +84,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon,background)
  VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'),coalesce($10,'default'))`,
-			household, template, room, title, task.Estimate, dueDate, userID, task.Description, task.Icon, task.Background); err != nil {
+			household, template, room, task.Title, task.Estimate, dueDate, userID, task.Description, task.Icon, task.Background); err != nil {
 			return err
 		}
 	}

@@ -23,7 +23,6 @@
   .room-task-card{grid-template-columns:minmax(0,1fr);gap:6px;min-height:104px;padding:8px;align-content:start}
 }
 .room-task-empty{background:#edf1e2;border-radius:14px;padding:14px;color:var(--muted);font-size:.88rem}
-.quick-task-trigger{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;padding:0;font-size:26px;line-height:1;background:var(--green);color:white;box-shadow:0 4px 14px #2b3c2438;justify-self:center}
 .room-task-editor{display:grid;gap:10px}
 .room-task-editor-name{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
 .room-task-editor textarea:focus-visible{outline:2px solid #814e29;outline-offset:3px}

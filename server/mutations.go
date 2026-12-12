@@ -173,8 +173,10 @@ func (s *server) dispatch(ctx context.Context, tx pgx.Tx, userID, household, met
 		return nil, changeTask(ctx, tx, userID, household, taskID, action, payload)
 	case method == http.MethodPost && path == "/api/redeem":
 		return nil, s.redeem(ctx, tx, userID, household, payload)
-	case method == http.MethodPost && (path == "/api/purchase" || path == "/api/place"):
-		return nil, changeItem(ctx, tx, userID, household, path, payload)
+	case method == http.MethodPost && path == "/api/purchase":
+		return nil, purchaseItem(ctx, tx, userID, household, payload)
+	case method == http.MethodPost && path == "/api/place":
+		return nil, placeItem(ctx, tx, userID, household, payload)
 	default:
 		return nil, missing("找不到接口")
 	}

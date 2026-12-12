@@ -72,6 +72,10 @@ async function run() {
     "Both profiles must be fresh and outside any household.");
   assert.ok(beforeA.profile.id && beforeB.profile.id);
   assert.notEqual(beforeA.profile.id, beforeB.profile.id);
+  for (const field of ["members", "rooms", "templates", "tasks", "rewards", "items", "inventory", "furniture"]) {
+    assert.deepEqual(beforeA[field], [], field + " must start as an empty array");
+  }
+  assert.deepEqual(beforeA.placements, {});
   const marker = Date.now().toString(36);
   const householdName = "QA " + marker;
   const roomName = "Kitchen " + marker;
@@ -90,6 +94,11 @@ async function run() {
   await a.send("/templates", {
     roomId: room.id, title: templateTitle, estimate: 10, description: templateDescription, icon: "spray", background: "sky",
   });
+  for (const invalid of [{ estimate: 0 }, { description: "家".repeat(201) }, { background: "unknown" }]) {
+    const input = { roomId: room.id, title: templateTitle, estimate: 10, ...invalid };
+    await a.send("/templates", input, { expected: 400 });
+    await a.send("/tasks", { tasks: [input] }, { expected: 400 });
+  }
   const template = find((await a.state()).templates, "title", templateTitle);
   assert.equal(template.roomId, room.id);
   assert.equal(template.estimate, 10);
@@ -293,6 +302,36 @@ async function run() {
   assert.equal((await a.state()).placements[item.slot], item.id);
   console.log("PASS coupon, single charge and room decoration placement");
 
+  const instanceA = { itemId: item.id, ownerId: beforeA.profile.id };
+  const instanceB = { itemId: item.id, ownerId: beforeB.profile.id };
+  assert.deepEqual((await b.state()).inventory, [instanceA]);
+  const layout = { ...instanceA, x: 0.6, z: 0.9, rotation: 90 };
+  await b.send("/place", layout);
+  assert.deepEqual((await a.state()).furniture, [layout]);
+  await b.send("/place", { ...layout, rotation: 45 }, { expected: 400 });
+  await b.send("/place", { ...layout, x: 4 }, { expected: 409 });
+  await b.send("/place", { ...layout, x: -2, z: -1 }, { expected: 409 });
+  await b.send("/place", { ...layout, ownerId: randomUUID() }, { expected: 400 });
+  assert.deepEqual((await a.state()).furniture, [layout]);
+  await b.send("/place", { ...instanceA, remove: true });
+  assert.deepEqual((await a.state()).furniture, []);
+  assert.deepEqual((await a.state()).inventory, [instanceA]);
+
+  await b.send("/redeem", { code: couponCode });
+  await b.send("/purchase", { itemId: item.id });
+  const attempts = await Promise.all([
+    a.send("/place", layout, { expected: "settled" }),
+    b.send("/place", { ...layout, ...instanceB }, { expected: "settled" }),
+  ]);
+  assert.deepEqual(attempts.map(result => result.status).sort(), [200, 409]);
+  const other = attempts[0].ok ? instanceB : instanceA;
+  await a.send("/place", { ...other, x: -1, z: 1.2, rotation: 270 });
+  const shared = await b.state();
+  assert.equal(shared.inventory.length, 2);
+  assert.equal(shared.furniture.length, 2);
+  assert.deepEqual((await a.state()).furniture, shared.furniture);
+  console.log("PASS shared furniture, rotation, blocked zones, storage and concurrent placement");
+
   const utcDay = new Date();
   const weekday = utcDay.getUTCDay() || 7;
   const today = utcDay.toISOString().slice(0, 10);
@@ -310,6 +349,8 @@ async function run() {
     b.send(schedulePath, { ...scheduled, recurrence: "daily" }, { method: "PATCH" }),
   ]);
   assert.equal(instances(await b.state()).length, 1);
+  await b.send(schedulePath, scheduled, { method: "PATCH" });
+  assert.equal(find((await a.state()).templates, "id", schedule.id).recurrence, "daily");
   await b.send("/tasks", { tasks: [{ ...scheduled, templateId: schedule.id, dueDate: today }] });
   assert.equal(instances(await b.state()).length, 2, "Manual publishing must still work on a scheduled day");
   await a.send(schedulePath, { ...scheduled, recurrence: "none" }, { method: "PATCH" });
