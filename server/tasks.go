@@ -16,6 +16,7 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			TemplateID     *string
 			RoomID         *string
 			SaveAsTemplate bool
+			Urgent         bool
 		}
 	}
 	if err := decode(payload, &input); err != nil {
@@ -82,11 +83,47 @@ func createTasks(ctx context.Context, tx pgx.Tx, userID, household string, paylo
 			}
 			template = &savedID
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon,background)
- VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'),coalesce($10,'default'))`,
-			household, template, room, task.Title, task.Estimate, dueDate, userID, task.Description, task.Icon, task.Background); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO tasks(household_id,template_id,room_id,title,estimate,due_date,creator_id,description,icon,background,urgent)
+ VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),coalesce($9,'spark'),coalesce($10,'default'),$11)`,
+			household, template, room, task.Title, task.Estimate, dueDate, userID, task.Description, task.Icon, task.Background, task.Urgent); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func editPublishedTask(ctx context.Context, tx pgx.Tx, userID, household, id string, payload []byte) error {
+	if !validID(id) {
+		return missing("任务不存在")
+	}
+	var input struct {
+		choreInput
+		RoomID string
+		Urgent bool
+	}
+	if err := decode(payload, &input); err != nil {
+		return err
+	}
+	if err := input.validate(); err != nil {
+		return err
+	}
+	var room *string
+	if input.RoomID != "" {
+		roomID, err := findRoom(ctx, tx, household, input.RoomID)
+		if err != nil {
+			return err
+		}
+		room = &roomID
+	}
+	result, err := tx.Exec(ctx, `UPDATE tasks SET title=$1,estimate=$2,description=coalesce($3,description),
+ icon=coalesce($4,icon),background=coalesce($5,background),room_id=$6,urgent=$7
+ WHERE id=$8 AND household_id=$9 AND creator_id=$10 AND NOT automatically_published AND status IN ('open','claimed')`,
+		input.Title, input.Estimate, input.Description, input.Icon, input.Background, room, input.Urgent, id, household, userID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return conflict("只能编辑自己手动发布且尚未完成的任务")
 	}
 	return nil
 }
@@ -109,6 +146,18 @@ func changeTask(ctx context.Context, tx pgx.Tx, userID, household, id, action st
 	}
 	mine := assignee != nil && *assignee == userID
 	switch action {
+	case "delete":
+		if creator != userID || automaticallyPublished || (status != "open" && status != "claimed") {
+			return conflict("只能删除自己手动发布且尚未完成的任务")
+		}
+		var input struct{ AssigneeID *string }
+		if err = decode(payload, &input); err != nil {
+			return err
+		}
+		if (assignee == nil) != (input.AssigneeID == nil) || (assignee != nil && *assignee != *input.AssigneeID) {
+			return conflict("认领人已变更，请重新确认删除")
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM tasks WHERE id=$1 AND household_id=$2", id, household)
 	case "claim":
 		if mine && status == "claimed" {
 			return nil

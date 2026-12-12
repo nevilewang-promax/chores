@@ -16,8 +16,16 @@ const LivingRoom = lazy(async () => ({default:(await import('./LivingRoom')).Liv
 
 type Tab = 'living'|'tasks'|'library'|'profile'
 const tabs: {id:Tab; label:string; icon:ReactNode}[] = [
-  {id:'living',label:'主页',icon:'⌂'},
-  {id:'tasks',label:'领任务',icon:'❧'},
+  {id:'living',label:'小屋',icon:
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 11 12 3l4 3.2V4h3v4.6l3 2.4M4.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V9.5"/>
+      <rect x="9.4" y="11.5" width="5.2" height="5.2" rx="1"/>
+    </svg>},
+  {id:'tasks',label:'任务',icon:
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3.5" y="3" width="17" height="18" rx="3"/>
+      <path d="m7 9 1.3 1.3L11 7.5M14 9h3M7 15l1.3 1.3 2.7-2.8M14 15h3"/>
+    </svg>},
   {id:'library',label:'家务库',icon:
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" focusable="false">
       <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>

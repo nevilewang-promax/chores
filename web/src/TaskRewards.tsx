@@ -50,7 +50,9 @@ export function TaskRewards({state,run,busy,error}:{state:HomeState;run:Action;b
         {task.description && <p className="task-description">{task.description}</p>}
         <dl className="reward-details">
           {room && <div><dt>房间</dt><dd>{room}</dd></div>}
-          {publisher && <div><dt>发布人</dt><dd>{publisher}</dd></div>}
+          {task.automaticallyPublished
+            ? <div><dt>发布方式</dt><dd>系统自动发布</dd></div>
+            : publisher && <div><dt>发布人</dt><dd>{publisher}</dd></div>}
           {assignee && <div><dt>完成人</dt><dd>{assignee}</dd></div>}
           <div><dt>预计耗时</dt><dd>{task.estimate} 分钟</dd></div>
           <div><dt>实际耗时</dt><dd>{task.minutes} 分钟</dd></div>

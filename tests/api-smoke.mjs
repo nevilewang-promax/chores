@@ -183,6 +183,7 @@ async function run() {
 
   const quickTask = {
     title: "Quick tidy " + marker,
+    urgent: true,
     description: "Collect items left in this room.",
     icon: "basket",
     estimate: 15,
@@ -196,6 +197,7 @@ async function run() {
     a.send("/tasks", { tasks: [quickTask] }, { key: quickKey }),
   ]);
   const quickState = await b.state();
+  assert.equal(find(quickState.tasks, "title", quickTask.title).urgent, true);
   assert.equal(quickState.tasks.length, snapshot.tasks.length + 1);
   assert.equal(quickState.templates.length, snapshot.templates.length + 1);
   const addedTask = find(quickState.tasks, "title", quickTask.title);
@@ -208,6 +210,11 @@ async function run() {
 
   const foreignRoomId = process.env.CHORES_FOREIGN_ROOM_ID;
   const unavailableRoomId = foreignRoomId || randomUUID();
+  const updatedRoom = {name:roomName,categories:["客厅","餐厅"]};
+  await a.send("/rooms/"+unavailableRoomId, updatedRoom, {method:"PATCH",expected:404});
+  await a.send("/rooms/"+room.id, {...updatedRoom,categories:["未知"]}, {method:"PATCH",expected:400});
+  await a.send("/rooms/"+room.id, updatedRoom, {method:"PATCH"});
+  assert.deepEqual(find((await b.state()).rooms,"id",room.id).categories, updatedRoom.categories);
   assert.ok(!quickState.rooms.some((entry) => entry.id === unavailableRoomId),
     "CHORES_FOREIGN_ROOM_ID must identify a room outside the test household");
   await a.send("/tasks", { tasks: [
@@ -220,6 +227,13 @@ async function run() {
   const afterRejectedSave = await b.state();
   assert.deepEqual(afterRejectedSave.tasks, quickState.tasks);
   assert.deepEqual(afterRejectedSave.templates, quickState.templates);
+  const changes = {title:"Updated "+marker,estimate:20,roomId:otherRoom.id,urgent:false};
+  const editPath = "/tasks/"+addedTask.id;
+  await b.send(editPath, changes, {method:"PATCH",expected:409});
+  await a.send(editPath, {...changes,roomId:unavailableRoomId}, {method:"PATCH",expected:404});
+  await a.send(editPath, changes, {method:"PATCH"});
+  assert.deepEqual(find((await b.state()).tasks,"id",addedTask.id), {...addedTask,...changes});
+  assert.deepEqual(find((await a.state()).templates,"id",addedTemplate.id),addedTemplate);
   console.log("PASS atomic quick task/template creation and rollback for " +
     (foreignRoomId ? "foreign household room" : "unavailable room"));
 
@@ -240,6 +254,8 @@ async function run() {
   ]);
   assert.ok(results.some((entry) => entry.ok), "At least one completion must succeed");
   await b.send(taskPath + "/complete", { minutes: maxMinutes }, { expected: "settled" });
+  await a.send(taskPath, changes, {method:"PATCH",expected:409});
+  await a.send(taskPath+"/delete",{assigneeId:(await b.state()).profile.id},{expected:409});
   const [endA, endB] = await Promise.all([a.state(), b.state()]);
   const done = find(endA.tasks, "id", task.id);
   assert.equal(done.status, "completed");
@@ -358,6 +374,10 @@ async function run() {
   assert.equal(schedule.recurrence, "daily");
   assert.equal(instances(recurringState).length, 1);
   assert.equal(instances(recurringState)[0].dueDate, today);
+  assert.equal(instances(recurringState)[0].automaticallyPublished, true);
+  assert.equal(instances(recurringState)[0].urgent, false);
+  await a.send("/tasks/"+instances(recurringState)[0].id, changes, {method:"PATCH",expected:409});
+  await a.send("/tasks/"+instances(recurringState)[0].id+"/delete",{},{expected:409});
   const schedulePath = "/templates/" + schedule.id;
   await Promise.all([
     a.send(schedulePath, { ...scheduled, recurrence: "daily" }, { method: "PATCH" }),
@@ -372,6 +392,7 @@ async function run() {
   recurringState = await b.state();
   assert.equal(find(recurringState.templates, "id", schedule.id).recurrence, "none");
   assert.equal(instances(recurringState).length, 2);
+  assert.deepEqual(instances(recurringState).map(task=>task.automaticallyPublished).sort(), [false,true]);
 
   const weekly = { ...scheduled, title: "每周验收 " + marker, recurrence: "weekly", background: "lavender" };
   const otherWeekday = (weekday % 7) + 1;
@@ -413,6 +434,20 @@ async function run() {
   ]);
   console.log("PASS automatic tasks award completion coins only, including retries");
   console.log("PASS daily and multi-day weekly publishing, duplicate protection, manual publish and disabling");
+  const ids = [weeklyTemplate.id, schedule.id];
+  await a.send("/templates/delete",{roomId:room.id,ids:[...ids,randomUUID()]},{expected:409});
+  await a.send("/templates/delete",{roomId:room.id,ids});
+  const afterDelete = await b.state();
+  assert.ok(!afterDelete.templates.some(item=>ids.includes(item.id)));
+  assert.deepEqual(afterDelete.tasks,assigneeAfter.tasks);
+  await b.send(editPath+"/delete",{},{expected:409});
+  await b.send(editPath+"/claim",{});
+  await a.send(editPath+"/delete",{assigneeId:null},{expected:409});
+  await a.send(editPath+"/delete",{assigneeId:assigneeAfter.profile.id});
+  assert.ok(!(await b.state()).tasks.some(item=>item.id===addedTask.id));
+  const manual = instances(afterDelete).find(item=>!item.automaticallyPublished);
+  await b.send("/tasks/"+manual.id+"/delete",{});
+  assert.ok(!(await a.state()).tasks.some(item=>item.id===manual.id));
   console.log("PASS live API scenarios for " + householdName);
 }
 

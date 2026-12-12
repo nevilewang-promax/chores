@@ -22,7 +22,7 @@ try {
   await page.getByLabel('邮箱').fill('sample@example.test')
   await page.getByLabel('密码').fill('sample123')
   await page.getByRole('button', {name:'登录', exact:true}).click()
-  await page.getByRole('button', {name:'领任务'}).click()
+  await page.getByRole('button', {name:'任务',exact:true}).click()
   const card = page.locator('.swipe-card')
   async function drag(distance) {
     const box = await card.boundingBox()

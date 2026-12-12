@@ -11,8 +11,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func createRoom(ctx context.Context, tx pgx.Tx, household string, payload []byte) error {
-	var input struct{ Name string }
+func saveRoom(ctx context.Context, tx pgx.Tx, household, id string, payload []byte) error {
+	var input struct {
+		Name       string
+		Categories []string
+	}
 	if err := decode(payload, &input); err != nil {
 		return err
 	}
@@ -20,7 +23,29 @@ func createRoom(ctx context.Context, tx pgx.Tx, household string, payload []byte
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO rooms(household_id,name) VALUES($1,$2)", household, name)
+	seen := map[string]bool{}
+	for _, category := range input.Categories {
+		switch category {
+		case "厨房", "客厅", "卫生间", "卧室", "餐厅", "书房", "儿童房", "阳台", "洗衣房", "衣帽间", "玄关", "储藏室", "宠物区", "通用空间":
+		default:
+			return bad("请选择有效的房间类型")
+		}
+		if seen[category] || (category == "通用空间" && len(input.Categories) > 1) {
+			return bad("房间类型重复或冲突")
+		}
+		seen[category] = true
+	}
+	if id == "" {
+		_, err = tx.Exec(ctx, "INSERT INTO rooms(household_id,name,categories) VALUES($1,$2,coalesce($3::text[],'{}'))", household, name, input.Categories)
+		return err
+	}
+	if len(input.Categories) == 0 {
+		return bad("请选择房间类型")
+	}
+	result, err := tx.Exec(ctx, "UPDATE rooms SET name=$1,categories=$2 WHERE id=$3 AND household_id=$4", name, input.Categories, id, household)
+	if err == nil && result.RowsAffected() == 0 {
+		return missing("房间不存在")
+	}
 	return err
 }
 
@@ -102,8 +127,8 @@ func importTemplates(ctx context.Context, tx pgx.Tx, household string, payload [
 	if err := decode(payload, &input); err != nil {
 		return err
 	}
-	if len(input.Templates) < 1 || len(input.Templates) > 60 {
-		return bad("请选择 1 到 60 项家务")
+	if len(input.Templates) < 1 || len(input.Templates) > 100 {
+		return bad("请选择 1 到 100 项家务")
 	}
 	for i := range input.Templates {
 		if err := input.Templates[i].validate(); err != nil {
@@ -137,6 +162,33 @@ func importTemplates(ctx context.Context, tx pgx.Tx, household string, payload [
 			return err
 		}
 		seen[item.Title] = true
+	}
+	return nil
+}
+
+func deleteTemplates(ctx context.Context, tx pgx.Tx, household string, payload []byte) error {
+	var input struct {
+		RoomID string
+		IDs    []string
+	}
+	if err := decode(payload, &input); err != nil {
+		return err
+	}
+	if !validID(input.RoomID) || len(input.IDs) == 0 {
+		return bad("请选择要删除的模板")
+	}
+	for _, id := range input.IDs {
+		if !validID(id) {
+			return bad("模板编号无效")
+		}
+	}
+	result, err := tx.Exec(ctx, `DELETE FROM templates WHERE household_id=$1 AND room_id=$2 AND id=ANY($3::uuid[])`,
+		household, input.RoomID, input.IDs)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != int64(len(input.IDs)) {
+		return conflict("模板已变动，请重新选择")
 	}
 	return nil
 }

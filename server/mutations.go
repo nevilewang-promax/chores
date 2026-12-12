@@ -113,7 +113,8 @@ func (s *server) dispatch(ctx context.Context, tx pgx.Tx, userID, household, met
 		}
 		if _, err = tx.Exec(ctx, `
    WITH seeded AS (
-    INSERT INTO rooms(household_id,name) VALUES ($1,'厨房'),($1,'客厅'),($1,'卫生间')
+    INSERT INTO rooms(household_id,name,categories)
+    SELECT $1,name,ARRAY[name] FROM unnest(ARRAY['厨房','客厅','卫生间']) AS r(name)
     RETURNING id,name
    )
    INSERT INTO templates(household_id,room_id,title,estimate)
@@ -152,13 +153,23 @@ func (s *server) dispatch(ctx context.Context, tx pgx.Tx, userID, household, met
 	case method == http.MethodPost && path == "/api/invite":
 		return makeInvite(ctx, tx, household)
 	case method == http.MethodPost && path == "/api/rooms":
-		return nil, createRoom(ctx, tx, household, payload)
+		return nil, saveRoom(ctx, tx, household, "", payload)
+	case method == http.MethodPatch && strings.HasPrefix(path, "/api/rooms/"):
+		id := strings.TrimPrefix(path, "/api/rooms/")
+		if !validID(id) {
+			return nil, missing("房间不存在")
+		}
+		return nil, saveRoom(ctx, tx, household, id, payload)
 	case method == http.MethodPost && path == "/api/templates/import":
 		return nil, importTemplates(ctx, tx, household, payload)
+	case method == http.MethodPost && path == "/api/templates/delete":
+		return nil, deleteTemplates(ctx, tx, household, payload)
 	case method == http.MethodPost && path == "/api/templates" || method == http.MethodPatch && strings.HasPrefix(path, "/api/templates/"):
 		return nil, changeTemplate(ctx, tx, userID, household, method, strings.TrimPrefix(path, "/api/templates/"), payload)
 	case method == http.MethodPost && path == "/api/tasks":
 		return nil, createTasks(ctx, tx, userID, household, payload)
+	case method == http.MethodPatch && strings.HasPrefix(path, "/api/tasks/"):
+		return nil, editPublishedTask(ctx, tx, userID, household, strings.TrimPrefix(path, "/api/tasks/"), payload)
 	case method == http.MethodPost && path == "/api/rewards/seen":
 		var input struct{ TaskID, Kind string }
 		if err = decode(payload, &input); err != nil {

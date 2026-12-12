@@ -1,8 +1,8 @@
 import {createClient} from '@supabase/supabase-js'
 
 export type ChoreBackground = 'default'|'mint'|'sky'|'lavender'|'peach'|'sand'
-export type Task = {id:string; title:string; description:string; icon:string; background?:ChoreBackground; roomId:string|null; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; assigneeId:string|null; minutes:number|null}
-export type Room = {id:string; name:string}
+export type Task = {id:string; title:string; description:string; icon:string; background?:ChoreBackground; roomId:string|null; estimate:number; dueDate:string; status:'open'|'claimed'|'completed'; creatorId:string; automaticallyPublished:boolean; urgent:boolean; assigneeId:string|null; minutes:number|null}
+export type Room = {id:string; name:string; categories?:string[]}
 export type Recurrence = 'none'|'daily'|'weekly'
 export type Template = {
   id:string; roomId:string; title:string; description:string; icon:string; background?:ChoreBackground; estimate:number

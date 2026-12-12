@@ -7,6 +7,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type roomView struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Categories []string `json:"categories"`
+}
 type householdView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -35,18 +40,20 @@ type templateView struct {
 	Background         string  `json:"background"`
 }
 type taskView struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Estimate    int     `json:"estimate"`
-	DueDate     string  `json:"dueDate"`
-	Status      string  `json:"status"`
-	CreatorID   string  `json:"creatorId"`
-	AssigneeID  *string `json:"assigneeId"`
-	Minutes     *int    `json:"minutes"`
-	RoomID      *string `json:"roomId"`
-	Description string  `json:"description"`
-	Icon        string  `json:"icon"`
-	Background  string  `json:"background"`
+	ID                     string  `json:"id"`
+	Title                  string  `json:"title"`
+	Estimate               int     `json:"estimate"`
+	DueDate                string  `json:"dueDate"`
+	Status                 string  `json:"status"`
+	CreatorID              string  `json:"creatorId"`
+	AutomaticallyPublished bool    `json:"automaticallyPublished"`
+	Urgent                 bool    `json:"urgent"`
+	AssigneeID             *string `json:"assigneeId"`
+	Minutes                *int    `json:"minutes"`
+	RoomID                 *string `json:"roomId"`
+	Description            string  `json:"description"`
+	Icon                   string  `json:"icon"`
+	Background             string  `json:"background"`
 }
 type itemView struct {
 	ID    string  `json:"id"`
@@ -77,7 +84,7 @@ type stateView struct {
 	Household  *householdView    `json:"household"`
 	Profile    profileView       `json:"profile"`
 	Members    []memberView      `json:"members"`
-	Rooms      []householdView   `json:"rooms"`
+	Rooms      []roomView        `json:"rooms"`
 	Templates  []templateView    `json:"templates"`
 	Tasks      []taskView        `json:"tasks"`
 	Rewards    []rewardView      `json:"rewards"`
@@ -100,7 +107,7 @@ func queueRows[T any](batch *pgx.Batch, dest *[]T, scan pgx.RowToFunc[T], query 
 func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	result := stateView{
 		Inventory: []inventoryView{}, Furniture: []furnitureView{},
-		Profile: profileView{ID: current.ID}, Members: []memberView{}, Rooms: []householdView{},
+		Profile: profileView{ID: current.ID}, Members: []memberView{}, Rooms: []roomView{},
 		Templates: []templateView{}, Tasks: []taskView{}, Rewards: []rewardView{}, Items: []itemView{}, Placements: map[string]string{},
 	}
 	// Read all panes from one consistent snapshot even when family members work concurrently.
@@ -136,11 +143,11 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
  LEFT JOIN tasks t ON t.household_id=m.household_id AND t.assignee_id=m.user_id
   AND t.completed_at >= date_trunc('week',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
  WHERE m.household_id=$1 GROUP BY p.id,p.name ORDER BY p.name,p.id`, household)
-	queueRows(batch, &result.Rooms, func(row pgx.CollectableRow) (householdView, error) {
-		var value householdView
-		err := row.Scan(&value.ID, &value.Name)
+	queueRows(batch, &result.Rooms, func(row pgx.CollectableRow) (roomView, error) {
+		var value roomView
+		err := row.Scan(&value.ID, &value.Name, &value.Categories)
 		return value, err
-	}, "SELECT id::text,name FROM rooms WHERE household_id=$1 ORDER BY name,id", household)
+	}, "SELECT id::text,name,categories FROM rooms WHERE household_id=$1 ORDER BY name,id", household)
 	queueRows(batch, &result.Templates, func(row pgx.CollectableRow) (templateView, error) {
 		var value templateView
 		err := row.Scan(&value.ID, &value.RoomID, &value.Title, &value.Estimate, &value.Description, &value.Icon, &value.Background,
@@ -151,9 +158,9 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	queueRows(batch, &result.Tasks, func(row pgx.CollectableRow) (taskView, error) {
 		var value taskView
 		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes,
-			&value.RoomID, &value.Description, &value.Icon, &value.Background)
+			&value.RoomID, &value.Description, &value.Icon, &value.Background, &value.AutomaticallyPublished, &value.Urgent)
 		return value, err
-	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background
+	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background,automatically_published,urgent
  FROM tasks WHERE household_id=$1 ORDER BY due_date,id`, household)
 	queueRows(batch, &result.Rewards, func(row pgx.CollectableRow) (rewardView, error) {
 		var value rewardView

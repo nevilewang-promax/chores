@@ -4,6 +4,14 @@ import type {Action, HomeState, Task} from './api'
 import {TaskIcon} from './TaskIcon'
 import {Swipe} from './Swipe'
 
+function urgentFirst(a:Task,b:Task) {
+  return Number(!!b.urgent)-Number(!!a.urgent)
+}
+
+function UrgentBadge() {
+  return <span className="urgent-badge">紧急</span>
+}
+
 function useIdleSwipeHint() {
   const [idle,setIdle] = useState(false)
   useEffect(()=>{
@@ -32,10 +40,13 @@ function ClaimCard({task,roomName,publisher,skip,claim,busy,idle}:{task:Task;roo
         <div className="swipe-details">
           <h2>{task.title}</h2>
           <p className="swipe-meta">
+            {task.urgent && <UrgentBadge/>}
             {roomName && <span>{roomName}</span>}
             <span>约 {task.estimate} 分钟</span>
           </p>
-          {publisher && <p className="swipe-publisher">发布人 · {publisher}</p>}
+          {task.automaticallyPublished
+            ? <p className="swipe-publisher">系统自动发布</p>
+            : publisher && <p className="swipe-publisher">发布人 · {publisher}</p>}
           {task.description && <p className="task-description">{task.description}</p>}
         </div>
       </div>
@@ -53,9 +64,9 @@ export function Tasks({state,run,busy,error}:{state:HomeState;run:Action;busy:bo
     if (completion && !dialog.current?.open) dialog.current?.showModal()
     if (!completion && dialog.current?.open) dialog.current.close()
   },[completion])
-  const openTasks = state.tasks.filter(task=>task.status==='open')
+  const openTasks = state.tasks.filter(task=>task.status==='open').sort(urgentFirst)
   const task = openTasks.find(task=>!skipped.includes(task.id))
-  const mine = state.tasks.filter(task=>task.status==='claimed' && task.assigneeId===state.profile.id)
+  const mine = state.tasks.filter(task=>task.status==='claimed' && task.assigneeId===state.profile.id).sort(urgentFirst)
   async function finish(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (completion && await run('/api/tasks/'+completion.id+'/complete',{minutes:Number(completion.minutes)})) setCompletion(null)
@@ -80,7 +91,7 @@ export function Tasks({state,run,busy,error}:{state:HomeState;run:Action;busy:bo
           right={{label:'完成',run:()=>setCompletion({id:item.id,minutes:String(item.estimate),maxMinutes:Math.min(item.estimate*2,1440)})}}>
           <TaskIcon icon={item.icon} background={item.background}/>
           <div className="claimed-task-details">
-            <h3>{item.title}</h3>
+            <h3>{item.urgent && <UrgentBadge/>}{item.title}</h3>
             {roomName && <p className="claimed-task-room">{roomName}</p>}
             {item.description && <p className="task-description">{item.description}</p>}
           </div>

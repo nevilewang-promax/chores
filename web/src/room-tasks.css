@@ -2,12 +2,35 @@
 .room-add{position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));z-index:2}
 .room-tabs{display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none;padding:2px}
 .room-tabs::-webkit-scrollbar{display:none}
+.room-tabs button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.room-types{border:0;min-width:0;margin:0;padding:0}
+.room-types legend{font-weight:600;margin-bottom:.5rem}
+.room-type-tags{display:flex;flex-wrap:wrap;gap:.4rem}
+.room-type-tags button,.room-type-tags span{padding:.35rem .8rem;border-radius:20px;background:#e4ebdc;color:var(--green);font-size:.87rem}
+.room-type-tags button{min-height:40px;min-width:40px}
+.room-type-tags span{font-size:.75rem;padding:.2rem .65rem}
+.room-options{margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--line)}
+.room-options button[aria-pressed=true]{background:var(--green);color:white}
 .room-tabs button{flex:none;padding:0 12px;border:0;border-radius:20px;background:transparent;color:var(--muted);max-width:80%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .room-tabs button[aria-pressed=true]{background:#e2ebd6;color:#244633}
-.room-task-page{touch-action:pan-y;overflow:hidden;padding:3px}
+.room-task-page{
+  flex:1 0 auto;
+  touch-action:pan-y pinch-zoom;
+  user-select:none;
+  -webkit-user-select:none;
+  overflow:clip;
+  padding:3px;
+}
 .room-task-page-inner{display:grid;gap:9px}
 .room-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;list-style:none;padding:0;margin:0}
 .room-task-grid li{min-width:0;position:relative}
+.room-task-card{-webkit-touch-callout:none}
+.room-task-card[aria-pressed=true]{background:#e5efdc;border-color:var(--green)}
+.batch-check{position:absolute;top:10px;right:10px;width:24px;height:24px;border:1px solid #88a288;border-radius:50%;display:grid;place-items:center}
+[aria-pressed=true] .batch-check{background:var(--green);color:white}
+.batch-bar{position:sticky;bottom:calc(80px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:4px;padding:8px;background:var(--paper);border-radius:20px;box-shadow:0 4px 20px #21332420}
+.batch-bar button{padding-inline:.65rem}
+.delete-templates{background:#a53424}
 .room-task-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;width:100%;height:100%;min-height:104px;text-align:left;color:var(--ink);background:#fbfaf1;border:1px solid #e8e8d8;border-radius:16px;padding:12px 40px 12px 12px}
 .room-task-card .room-task-icon{width:44px;height:44px;border-radius:12px;font-size:27px}
 .room-task-card strong{line-height:1.3;overflow-wrap:anywhere;font-size:.97rem}
