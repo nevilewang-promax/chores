@@ -1,7 +1,7 @@
 {
   "name": "chores-home",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {"dev":"vite","build":"tsc --noEmit && vite build","preview":"vite preview"},
   "dependencies": {"@supabase/supabase-js":"^2.49.0","react":"^19.0.0","react-dom":"^19.0.0"},
