@@ -4,6 +4,7 @@ import type {Action, ChoreBackground, HomeState, Template} from './api'
 import {today} from './api'
 import {TaskIcon,taskIcons,backgrounds} from './TaskIcon'
 import {Sheet} from './Sheet'
+import {ChorePresets} from './ChorePresets'
 import './room-tasks.css'
 import './room-task-editor.css'
 
@@ -160,6 +161,8 @@ export function TaskEditor({state,run,busy,error,mode,close}:RoomTaskProps & {mo
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={busy || !title.trim() || descriptionTooLong}>{isPublishing ? '发布任务' : '保存模板'}</button>
     </form>
+    {mode.kind==='create' && <ChorePresets {...{state,roomId,busy,run,error,close}}
+      hasDraft={!!(title || description || days.length || estimate!==15 || icon!=='spark' || background!=='default')}/>}
     {choosingIcon && <Sheet label="选择图标和背景色" close={()=>setChoosingIcon(false)}>
       <div className="room-icon-grid" role="group" aria-label="家务图标">
         {taskIcons.map(option=><button type="button" key={option.id} aria-label={option.label} aria-pressed={icon===option.id}

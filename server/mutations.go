@@ -153,6 +153,8 @@ func (s *server) dispatch(ctx context.Context, tx pgx.Tx, userID, household, met
 		return makeInvite(ctx, tx, household)
 	case method == http.MethodPost && path == "/api/rooms":
 		return nil, createRoom(ctx, tx, household, payload)
+	case method == http.MethodPost && path == "/api/templates/import":
+		return nil, importTemplates(ctx, tx, household, payload)
 	case method == http.MethodPost && path == "/api/templates" || method == http.MethodPatch && strings.HasPrefix(path, "/api/templates/"):
 		return nil, changeTemplate(ctx, tx, userID, household, method, strings.TrimPrefix(path, "/api/templates/"), payload)
 	case method == http.MethodPost && path == "/api/tasks":

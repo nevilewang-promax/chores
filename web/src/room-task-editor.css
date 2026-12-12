@@ -3,6 +3,65 @@
   min-width: 0;
 }
 
+.presets {
+  min-width: 0;
+  padding-top: 1.15rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.presets h2 { font-size: 1.16rem }
+.presets > p { margin: .4rem 0 .85rem; color: var(--muted); font-size: .85rem }
+.preset-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .85rem }
+.preset-tabs button, .preset-actions button:first-of-type {
+  color: var(--green);
+  background: #e8eee1;
+  border-radius: 2rem;
+  font-size: .84rem;
+  min-height: 38px;
+  padding: .4rem .8rem;
+}
+.preset-tabs [aria-pressed=true], .preset-row[aria-pressed=true] .preset-check {
+  color: white;
+  background: var(--green);
+}
+.preset-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: .6rem;
+  width: 100%;
+  margin-top: .4rem;
+  padding: .55rem;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: left;
+  font-size: .93rem;
+}
+.preset-row small { font-weight: 500; color: var(--muted) }
+.preset-row .room-task-icon { width: 36px; height: 36px; font-size: 1.3rem; border-radius: 11px }
+.preset-row[aria-pressed=true] { border-color: var(--green); background: #edf3e6 }
+.preset-check {
+  display: grid;
+  place-items: center;
+  border: 1px solid #97a891;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+}
+.preset-actions {
+  position: sticky;
+  bottom: 0;
+  background: #f9f8ed;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  padding: .7rem 0 max(.7rem, env(safe-area-inset-bottom));
+}
+.preset-actions p { width: 100% }
+.preset-actions button:last-child { flex: 1; border-radius: 2rem }
+
 .room-task-editor .room-editor-title,
 .room-task-editor .room-editor-description,
 .room-description-size {

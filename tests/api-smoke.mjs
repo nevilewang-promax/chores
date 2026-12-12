@@ -91,6 +91,21 @@ async function run() {
   const room = find(initialRooms, "name", roomName);
   const otherRoom = initialRooms.find((entry) => entry.id !== room.id);
   assert.ok(otherRoom, "Expected a seeded room to move the template into");
+  const presets = [{title:"Wash",estimate:10,icon:"dish",background:"mint"}, {title:"Dry",estimate:5}];
+  const addPresets = (templates, roomId = room.id, options) => a.send("/templates/import", {roomId, templates}, options);
+  const beforeImport = await a.state();
+  await addPresets([...presets, {title:"invalid",estimate:0}], room.id, {expected:400});
+  assert.equal((await a.state()).templates.length, beforeImport.templates.length);
+  await Promise.all([addPresets([...presets, presets[0]]), addPresets(presets)]);
+  const imported = await a.state();
+  assert.equal(imported.templates.length, beforeImport.templates.length + 2);
+  assert.equal(imported.tasks.length, beforeImport.tasks.length);
+  for (const preset of presets) {
+    const saved = find(imported.templates, "title", preset.title);
+    assert.equal(saved.roomId, room.id);
+    assert.equal(saved.estimate, preset.estimate);
+    assert.equal(saved.recurrence ?? "none", "none");
+  }
   await a.send("/templates", {
     roomId: room.id, title: templateTitle, estimate: 10, description: templateDescription, icon: "spray", background: "sky",
   });

@@ -92,6 +92,55 @@ func insertTemplate(ctx context.Context, tx pgx.Tx, household, room string, inpu
 	return id, err
 }
 
+// Imports never carry a schedule. Serialize imports per room so two members
+// picking the same presets concurrently only add the missing templates.
+func importTemplates(ctx context.Context, tx pgx.Tx, household string, payload []byte) error {
+	var input struct {
+		RoomID    string
+		Templates []choreInput
+	}
+	if err := decode(payload, &input); err != nil {
+		return err
+	}
+	if len(input.Templates) < 1 || len(input.Templates) > 60 {
+		return bad("请选择 1 到 60 项家务")
+	}
+	for i := range input.Templates {
+		if err := input.Templates[i].validate(); err != nil {
+			return err
+		}
+	}
+	room, err := findRoom(ctx, tx, household, input.RoomID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT id FROM rooms WHERE id=$1 FOR NO KEY UPDATE", room); err != nil {
+		return err
+	}
+	titles, err := tx.Query(ctx, "SELECT title FROM templates WHERE room_id=$1 AND household_id=$2", room, household)
+	if err != nil {
+		return err
+	}
+	existing, err := pgx.CollectRows(titles, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for _, title := range existing {
+		seen[strings.TrimSpace(title)] = true
+	}
+	for _, item := range input.Templates {
+		if seen[item.Title] {
+			continue
+		}
+		if _, err := insertTemplate(ctx, tx, household, room, item); err != nil {
+			return err
+		}
+		seen[item.Title] = true
+	}
+	return nil
+}
+
 func changeTemplate(ctx context.Context, tx pgx.Tx, actor, household, method, id string, payload []byte) error {
 	if method == http.MethodPatch && !validID(id) {
 		return missing("模板不存在")
