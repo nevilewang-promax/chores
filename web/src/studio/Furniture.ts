@@ -185,11 +185,6 @@ function diningTable(model: Model) {
   model.legs(0.552, 0.287, 0.715, 0.041)
   model.box(edge, 0, 0.67, 0, 1.13, 0.084, 0.594, 0.016)
   model.box(oak, 0, 0.736, 0, 1.35, 0.062, 0.8, 0.029)
-  model.box('#ecd1ac', 0, 0.767, 0, 0.335, 0.005, 0.79)
-  model.cylinder('#a8b8ac', 0, 0.81, 0, 0.134, 0.078, 0.08)
-  model.cylinder('#dae1cf', 0, 0.851, 0, 0.12, 0.12, 0.004)
-  for (const side of sides) model.oval('#dfa049', side * 0.047, 0.867, 0.016, 0.045, 0.042, 0.045)
-  model.oval('#b4bb61', 0, 0.876, -0.046, 0.045, 0.043, 0.045)
 }
 
 function chair(model: Model) {

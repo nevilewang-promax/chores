@@ -322,7 +322,7 @@ async function run() {
   assert.ok(redemptions.some((entry) => entry.ok), "At least one coupon redemption must succeed");
   const funded = await a.state();
   assert.equal(funded.profile.balance, ownAfter.profile.balance + couponValue);
-  const item = funded.items.find((entry) => !entry.owned && entry.price <= funded.profile.balance);
+  const item = funded.items.find((entry) => entry.id === "books" && !entry.owned && entry.price <= funded.profile.balance);
   assert.ok(item, "Expected at least one affordable unowned decoration");
   await a.send("/purchase", { itemId: item.id });
   await a.send("/purchase", { itemId: item.id }, { expected: "settled" });
@@ -362,6 +362,23 @@ async function run() {
   assert.equal(shared.furniture.length, 2);
   assert.deepEqual((await a.state()).furniture, shared.furniture);
   console.log("PASS shared furniture, rotation, blocked zones, storage and concurrent placement");
+
+  const fridge = { ...layout, x: -3.2, z: 0 };
+  await b.send("/place", fridge);
+  await a.send("/place", { ...fridge, ...instanceB }, { expected: 409 });
+  await a.send("/place", { ...fridge, z: 0.6 }, { expected: 409 });
+  assert.deepEqual((await a.state()).furniture.find(p => p.ownerId === instanceA.ownerId), fridge);
+  await a.send("/place", { ...fridge, z: 1.8 });
+  await a.send("/purchase", { itemId: "dining-table" });
+  const table = { itemId: "dining-table", ownerId: instanceA.ownerId, x: 1, z: 0, rotation: 90 };
+  await a.send("/place", { ...table, x: -3.2, z: 1.8 }, { expected: 409 });
+  await a.send("/place", table);
+  await b.send("/place", { ...layout, x: 1.35, z: 0 }, { expected: 409 });
+  await b.send("/place", { ...layout, x: 1, z: 0 });
+  await b.send("/place", { ...table, x: 1.4 }, { expected: 409 });
+  await a.send("/place", { itemId: table.itemId, remove: true });
+  assert.equal((await b.state()).furniture.length, 2);
+  console.log("PASS fridge, sink exclusion, hob, rotated tabletop and removal");
 
   const utcDay = new Date();
   const weekday = utcDay.getUTCDay() || 7;

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {createApartment} from './Apartment'
 import {createFurniture} from './Furniture'
-import {fits, footprint, position, samePiece, gridStep, studio} from './layout'
+import {fits, footprint, position, samePiece, gridStep, studio, surfaces, elevation, portable, onSurface} from './layout'
 import type {HomeState, Placement} from '../api'
 
 function dispose(root:T.Object3D) {
@@ -64,6 +64,8 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
   renderer.shadowMap.enabled=true
+  // Ambient frames change light intensity only. Rebuild shadows on scene edits.
+  renderer.shadowMap.autoUpdate=false
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const scene=new T.Scene()
   const camera=new T.OrthographicCamera(-1,1,1,-1,.1,80)
@@ -107,6 +109,10 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
 
   let frame=0
   function render() {
+    renderer.shadowMap.needsUpdate=true
+    scheduleFrame()
+  }
+  function scheduleFrame() {
     if (frame) return
     frame=requestAnimationFrame(()=>{
       frame=0
@@ -114,6 +120,23 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
       renderer.render(scene,camera)
     })
   }
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  let ambientTimer=0, elapsed=0, lastTick=0
+  function animate() {
+    window.clearTimeout(ambientTimer)
+    if(document.hidden || reduced.matches || draft) {
+      lastTick=0
+      return
+    }
+    const now=performance.now()
+    if(lastTick) elapsed+=(now-lastTick)/1000
+    lastTick=now
+    sun.intensity=apartment.daylight(elapsed)
+    scheduleFrame()
+    ambientTimer=window.setTimeout(animate,80)
+  }
+  reduced.addEventListener('change',animate)
+  document.addEventListener('visibilitychange',animate)
   function view() {
     const width=canvas.clientWidth, height=canvas.clientHeight
     if(!width || !height) return
@@ -121,7 +144,7 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     const target=focus.clone().add(pan)
     camera.position.set(Math.sin(angle)*14,13,Math.cos(angle)*14).add(target)
     camera.lookAt(target)
-    scale=Math.min(width/9.45,Math.max(1,height-102)/8.45)*zoom
+    scale=Math.min(width/10.65,Math.max(1,height-102)/9.55)*zoom
     camera.right=width/(2*scale)
     camera.left=-camera.right
     camera.top=height/(2*scale)
@@ -145,12 +168,14 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     }
     home=next
     draft=editing
+    animate()
     locked=busy
     pieces.clear()
     marker.visible=!!draft
     grid.visible=!!draft
     const placed=home.furniture.filter(p=>!draft || !samePiece(p,draft))
     if (draft) placed.push(draft)
+    const preview={...home,furniture:placed}
     for (const p of placed) {
       let model=models.get(p.itemId)
       if(!model) {
@@ -160,7 +185,8 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
       const object=model.clone()
       object.userData.placement=p
       const wall=p.itemId==='wall-print'
-      object.position.set(p.x,wall?1.12:.006,p.z)
+      const height=elevation(preview,p)
+      object.position.set(p.x,wall?1.12:height+.006,p.z)
       object.rotation.y=T.MathUtils.degToRad(p.rotation)
       if(wall && p!==draft) object.visible=p.rotation===270 ? [1,2].includes(quadrant) : [2,3].includes(quadrant)
       pieces.add(object)
@@ -169,7 +195,7 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
         const [w,d]=footprint(item,p.rotation)
         selectionBounds.setFromObject(object)
         marker.scale.set(w+.14,d+.14,1)
-        marker.position.set(p.x,.038,p.z)
+        marker.position.set(p.x,height+.038,p.z)
         marker.material.color.set(fits(home,p)?0x72bc83:0xde5948)
       }
     }
@@ -200,6 +226,10 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   let pinch=false
   let timer=0
   const grip=new T.Vector3()
+  function setGrip(piece:Placement,hit:T.Vector3) {
+    const offset=elevation(home,piece)/ray.ray.direction.y
+    grip.set(piece.x-hit.x-offset*ray.ray.direction.x,0,piece.z-hit.z-offset*ray.ray.direction.z)
+  }
   function down(event:PointerEvent) {
     if(event.button!==0) return
     canvas.setPointerCapture(event.pointerId)
@@ -212,11 +242,11 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     const picked=ray.intersectObjects(pieces.children,true)[0]?.object.parent?.userData.placement as Placement|undefined
     dragging=!!draft && !locked
     grip.set(0,0,0)
-    if(dragging && draft && picked && samePiece(picked,draft)) grip.set(draft.x-hit.x,0,draft.z-hit.z)
+    if(dragging && draft && picked && samePiece(picked,draft)) setGrip(draft,hit)
     if(!draft && picked && !locked) {
       timer=window.setTimeout(()=>{
         dragging=true
-        grip.set(picked.x-hit.x,0,picked.z-hit.z)
+        setGrip(picked,hit)
         select(picked)
       },420)
     }
@@ -230,7 +260,18 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
       // Project the pointer onto the wall at the picture's centre instead of the floor.
       const center=ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-1.58),new T.Vector3())!
       next=position(item,draft,center.x,center.z)
-    } else next=position(item,draft,pos.x,pos.z)
+    } else {
+      next=position(item,draft,pos.x,pos.z)
+      if(portable(item.id)) {
+        // Project the grabbed base onto each top, testing the highest first.
+        for(const s of surfaces(home).sort((a,b)=>b.height-a.height)) {
+          const hit=pos.clone().addScaledVector(ray.ray.direction,s.height/ray.ray.direction.y)
+          if(hit.x<s.left || hit.x>s.right || hit.z<s.back || hit.z>s.front) continue
+          const snapped=onSurface(s,item,draft,hit.x,hit.z)
+          if(snapped) { next=snapped; break }
+        }
+      }
+    }
     if (next.x!==draft.x || next.z!==draft.z || next.rotation!==draft.rotation) select(next)
   }
   function move(event:PointerEvent) {
@@ -269,6 +310,9 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   canvas.addEventListener('pointercancel',end)
   canvas.addEventListener('wheel',wheel,{passive:false})
   function destroy() {
+    window.clearTimeout(ambientTimer)
+    reduced.removeEventListener('change',animate)
+    document.removeEventListener('visibilitychange',animate)
     cancelAnimationFrame(frame)
     window.clearTimeout(timer)
     resize.disconnect()

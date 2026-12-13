@@ -7,7 +7,6 @@ const oak = 0xd7ac7c
 const oakEdge = 0xb18760
 const porcelain = 0xfffcf4
 const linen = 0xf3eddf
-const sage = 0x86a599
 const graphite = 0x343d3d
 const brass = 0xcb9859
 const quarterTurn = Math.PI / 2
@@ -63,19 +62,6 @@ function faucet(model: Assembly, x: number, y: number, z: number) {
   model.cylinder(brass, 0.008, 0.075, [x + 0.04, y + 0.072, z], [0, 0, quarterTurn])
 }
 
-function herbPot(model: Assembly, x: number, z: number) {
-  model.cylinder(0xc07151, 0.089, 0.13, [x, 0.975, z], undefined, 0.063)
-  model.cylinder(0xe38d61, 0.095, 0.026, [x, 1.036, z])
-  model.cylinder(0x72583e, 0.08, 0.009, [x, 1.05, z])
-  for (let i = 0; i < 10; i++) {
-    const angle = i * Math.PI * 0.76
-    const rise = 0.07 + (i % 3) * 0.025
-    model.oval([0x4c7551, 0x729151, 0x93aa65][i % 3], [0.038, 0.11, 0.028],
-      [x + Math.sin(angle) * 0.052, 1.04 + rise, z + Math.cos(angle) * 0.052],
-      [Math.cos(angle) * 0.75, 0, -Math.sin(angle) * 0.75])
-  }
-}
-
 // Local X runs along the countertop, local Z points into the room.
 function kitchen(base: Assembly, wall: Assembly) {
   base.box(0x997d60, [2.16, 0.115, 0.51], [-0.31, 0.065, 0.29])
@@ -90,7 +76,7 @@ function kitchen(base: Assembly, wall: Assembly) {
     base.box(oakEdge, [0.24, 0.018, 0.032], [-0.18, y + 0.064, 0.65], 0.006)
   }
 
-  // Integrated oven, ceramic hob and a small enamel casserole.
+  // Integrated oven and ceramic hob.
   base.box(graphite, [0.595, 0.59, 0.052], [-0.77, 0.556, 0.624], 0.018)
   base.box(oak, [0.59, 0.13, 0.037], [-0.77, 0.185, 0.62], 0.009)
   base.box(0x566162, [0.5, 0.34, 0.012], [-0.77, 0.49, 0.652], 0.006)
@@ -104,21 +90,12 @@ function kitchen(base: Assembly, wall: Assembly) {
       base.add(new THREE.TorusGeometry(0.091, 0.005, 5, 24), 0x8c9490, [x, 0.928, z], [quarterTurn, 0, 0])
     }
   }
-  base.cylinder(0xaf5033, 0.111, 0.131, [-0.91, 0.993, 0.47])
-  base.cylinder(0xe57e52, 0.118, 0.027, [-0.91, 1.068, 0.47])
-  base.oval(graphite, [0.033, 0.024, 0.033], [-0.91, 1.098, 0.47])
-  for (const x of [-1.04, -0.78]) base.box(0xbd6038, [0.067, 0.026, 0.06], [x, 1.032, 0.47], 0.012)
-
   // Undermount basin, strainer, and prep area.
   base.box(0xa6b2ac, [0.533, 0.024, 0.396], [0.419, 0.913, 0.393], 0.012)
   base.box(0x718681, [0.479, 0.014, 0.345], [0.419, 0.925, 0.393], 0.007)
   base.cylinder(0xc0c7bf, 0.046, 0.006, [0.42, 0.934, 0.345])
   base.cylinder(graphite, 0.024, 0.008, [0.42, 0.935, 0.345])
   faucet(base, 0.419, 0.912, 0.134)
-  base.box(0xca9257, [0.344, 0.034, 0.238], [-0.149, 0.928, 0.44], 0.014, [0, -0.12, 0])
-  base.box(0xca9257, [0.112, 0.032, 0.075], [0.045, 0.928, 0.464], 0.013)
-  herbPot(base, -0.31, 0.17)
-
   // Full-height pantry refrigerator at the bathroom end.
   base.box(0xdad7ca, [0.619, 1.965, 0.598], [1.087, 0.998, 0.312], 0.043)
   for (const [y, height] of [[0.35, 0.642], [1.342, 1.295]]) {
@@ -147,14 +124,7 @@ function kitchen(base: Assembly, wall: Assembly) {
       wall.box(oakEdge, [0.031, 0.123, 0.123], [x, y - 0.075, 0.087], 0.009, [Math.PI / 4, 0, 0])
     }
   }
-  for (let i = 0; i < 3; i++) {
-    const x = 0.025 + i * 0.229
-    const height = 0.144 + i * 0.047
-    wall.cylinder([linen, sage, porcelain][i], 0.074, height, [x, 1.508 + height / 2, 0.163])
-    wall.cylinder(oak, 0.079, 0.024, [x, 1.519 + height, 0.163])
-    wall.cylinder(porcelain, 0.109, 0.065, [0.491, 1.936 + i * 0.035, 0.148], undefined, 0.068)
-  }
-  wall.cylinder(sage, 0.098, 0.161, [0.105, 1.986, 0.142], undefined, 0.073)
+
 }
 
 // Bathroom origin is the northwest corner. Leave an 85 cm opening to the south.
@@ -201,11 +171,7 @@ function bathroom(base: Assembly, north: Assembly, west: Assembly) {
   north.cylinder(0xb8ced0, 0.313, 0.021, [1.46, 1.514, 0.087], [quarterTurn, 0, 0])
   north.box(0xd6e5e3, [0.045, 0.356, 0.003], [1.374, 1.581, 0.099], 0, [0, 0, -0.57])
   north.box(0xd6e5e3, [0.018, 0.258, 0.003], [1.454, 1.568, 0.099], 0, [0, 0, -0.57])
-  north.cylinder(sage, 0.048, 0.159, [1.78, 0.856, 0.322])
-  north.cylinder(brass, 0.021, 0.038, [1.78, 0.952, 0.322])
-  north.box(brass, [0.078, 0.016, 0.016], [1.757, 0.975, 0.322], 0.005)
-
-  // Compact WC, cotton bath mat and folded hand towel.
+  // Compact WC.
   base.box(porcelain, [0.184, 0.702, 0.389], [0.147, 0.404, 1.509], 0.054)
   base.box(porcelain, [0.202, 0.043, 0.404], [0.15, 0.77, 1.509], 0.018)
   base.cylinder(0xb1bbb8, 0.043, 0.009, [0.15, 0.797, 1.509])
@@ -213,10 +179,7 @@ function bathroom(base: Assembly, north: Assembly, west: Assembly) {
   base.box(porcelain, [0.31, 0.295, 0.297], [0.293, 0.193, 1.509], 0.066)
   base.oval(0xd1d9d4, [0.264, 0.055, 0.199], [0.433, 0.465, 1.509])
   base.oval(porcelain, [0.269, 0.047, 0.202], [0.433, 0.494, 1.509])
-  base.box(sage, [0.726, 0.029, 0.46], [1.451, 0.059, 0.889], 0.014)
-  for (const x of [1.164, 1.732]) base.box(0xd0dccc, [0.031, 0.003, 0.457], [x, 0.075, 0.889])
-  base.box(0xe3b78e, [0.154, 0.073, 0.327], [1.973, 0.916, 1.389], 0.03)
-  base.box(0xe3b78e, [0.055, 0.296, 0.327], [1.924, 0.782, 1.389], 0.018)
+
 }
 
 export function createFixtures(): THREE.Group {

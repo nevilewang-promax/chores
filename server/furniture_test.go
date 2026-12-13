@@ -27,3 +27,27 @@ func TestStudioPlacement(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioSurfaces(t *testing.T) {
+	fridge := position{-3.2, 0, 0}
+	counter := position{-3.15, 1.2, 90}
+	hob := position{-3.15, 1.82, 180}
+	for _, item := range []footprint{{.32, .24, "shelf"}, {.35, .35, "lamp"}, {.45, .45, "plant"}} {
+		for _, at := range []position{fridge, counter, hob} {
+			if !item.fits(at, nil) || item.fits(at, []occupiedSpot{{item.bounds(at), item.slot}}) {
+				t.Errorf("%s must fit only on an empty surface at %v", item.slot, at)
+			}
+		}
+		if item.fits(position{-3.15, .62, 0}, nil) || item.fits(position{-2.9, 1.8, 0}, nil) {
+			t.Errorf("%s accepted over sink or edge", item.slot)
+		}
+	}
+	if (footprint{.5, .5, "chair"}).fits(fridge, nil) {
+		t.Error("a chair cannot be placed on the fridge")
+	}
+	cabinet := occupiedSpot{rectangle{-.6, .6, -.21, .21}, "cabinet"}
+	if !(footprint{.35, .35, "lamp"}).fits(position{}, []occupiedSpot{cabinet}) ||
+		(footprint{.45, .45, "plant"}).fits(position{}, []occupiedSpot{cabinet}) {
+		t.Error("cabinet must support the full footprint")
+	}
+}

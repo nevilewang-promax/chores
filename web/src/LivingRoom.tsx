@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import type {Action, HomeState, OwnedItem, Placement} from './api'
 import {Sheet} from './Sheet'
-import {fits, initialPlacement, position, samePiece} from './studio/layout'
+import {fits, initialPlacement, position, samePiece, portable, supportingSurface, surfaceName, nextSurface, onSurface, gridStep} from './studio/layout'
 import {startWorld, thumbnails} from './studio/World'
 import './studio/studio.css'
 
@@ -45,6 +45,14 @@ export function LivingRoom({state,run,busy,error}:Props) {
   const selected=state.items.find(i=>i.id===draft?.itemId)
   const valid=draft && fits(state,draft)
   const placed=draft && state.furniture.some(p=>samePiece(p,draft))
+  const support=draft && supportingSurface(state,draft)
+  function movePiece(piece:Placement,x:number,z:number) {
+    if(!selected) return
+    const top=support && onSurface(support,selected,piece,x,z)
+    if(top || !support) setDraft(top || position(selected,piece,x,z))
+  }
+  const editing=!!draft
+  useEffect(()=>{ if(editing) canvas.current?.focus({preventScroll:true}) },[editing])
   function edit(piece:OwnedItem) {
     setPanel(null)
     setDraft(initialPlacement(state,piece))
@@ -61,11 +69,22 @@ export function LivingRoom({state,run,busy,error}:Props) {
     setPanel(which)
   }
   const products=panel==='stock' ? state.inventory : state.items.map(item=>({itemId:item.id,ownerId:state.profile.id}))
-  return <div className="studio">
-    <canvas ref={canvas} aria-label="北欧小屋，拖动平移，双指缩放，长按家具调整位置"/>
+  return <div className="studio" onKeyDown={event=>{
+    if(!draft || busy) return
+    if(event.key==='Escape') { setDraft(null); return }
+    const delta:Record<string,number[]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}
+    const offset=delta[event.key]
+    if(!offset) return
+    event.preventDefault()
+    movePiece(draft,draft.x+offset[0]*gridStep,draft.z+offset[1]*gridStep)
+  }}>
+    <canvas ref={canvas} tabIndex={0} aria-label="北欧小屋，拖动平移，双指缩放，长按家具调整位置，编辑时按方向键移动，Esc 取消"/>
     {unavailable && <p className="studio-message">当前浏览器无法启动 3D 视图，请启用 WebGL 2 后刷新。</p>}
     <div className="studio-top">
       <span className="studio-coins"><span aria-hidden="true">✦</span> {state.profile.balance}<span className="coin-label">金币</span></span>
+      {draft && selected && portable(draft.itemId) && <div className="studio-actions">
+        <button disabled={busy} onClick={()=>setDraft(nextSurface(state,selected,draft))}>{surfaceName(state,draft)} · 切换台面</button>
+      </div>}
       {!draft && <div className="studio-actions">
         <button onClick={()=>open('shop')}><Icon name="shop"/>商店</button>
         <button onClick={()=>open('stock')}><Icon name="stock"/>仓库</button>
@@ -85,7 +104,7 @@ export function LivingRoom({state,run,busy,error}:Props) {
         <Icon name="store"/>
       </button>}
       {selected.slot!=='wall' && <button className="turn-piece" aria-label="旋转" title="旋转家具" disabled={busy} onClick={()=>{
-        setDraft(position(selected,{...draft,rotation:(draft.rotation+90)%360},draft.x,draft.z))
+        movePiece({...draft,rotation:(draft.rotation+90)%360},draft.x,draft.z)
       }}><Icon name="rotate"/></button>}
       <button className="confirm-place" aria-label="放好" title={valid?'放好':'此处空间不足'} disabled={busy||!valid} onClick={()=>void save()}>
         <Icon name="confirm"/>

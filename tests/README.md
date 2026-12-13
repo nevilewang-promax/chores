@@ -56,6 +56,18 @@ node tests/pwa-smoke.mjs
 $env:PLAYWRIGHT_BROWSERS_PATH = (Resolve-Path tests/node_modules/.cache/playwright).Path
 ```
 
+### 小屋台面摆放
+
+安装 Playwright 和 Google Chrome 后，在仓库根目录运行以下命令。脚本从本地构建目录加载页面，模拟登录和家庭数据，检查触摸拖动到灶台、切换各台面、方向键微调、旋转、保存、重新编辑、Esc 和按钮取消。可设置 `STUDIO_SHOTS=.local` 保存间隔约 9 秒的主页截图和台面预览。
+
+```powershell
+$env:VITE_SUPABASE_URL = 'http://127.0.0.1:4173'
+$env:VITE_SUPABASE_ANON_KEY = 'test'
+$env:STUDIO_DIST = '.local/studio-dist'
+npm --prefix web run build -- --outDir ../.local/studio-dist
+node tests/studio-smoke.mjs
+```
+
 ## 两台 iPhone 真机验收
 
 1. 两台 iPhone 用 Safari 打开同一 HTTPS 地址，通过分享菜单添加到主屏幕。分别从图标启动，用不同测试账户登录。

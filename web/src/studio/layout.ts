@@ -23,17 +23,79 @@ function layer(id:string) {
   return 'floor'
 }
 
+export const portable = (id:string) => ['small-plant','books','table-lamp'].includes(id)
+type Surface = {left:number;right:number;back:number;front:number;height:number;name:string}
+// Match the west kitchen in Fixtures.ts. The gap between these tops is the sink.
+const kitchen:Surface[] = [
+  {left:-3.46,right:-2.90,back:-.33,front:.26,height:1.99,name:'冰箱顶'},
+  {left:-3.45,right:-2.85,back:.91,front:2.44,height:.911,name:'料理台'},
+]
+function topOf(home:HomeState,p:Placement):Surface|undefined {
+  if(p.itemId!=='cabinet' && p.itemId!=='dining-table') return
+  const item=home.items.find(i=>i.id===p.itemId)!
+  const [w,d]=footprint(item,p.rotation)
+  return {left:p.x-w/2,right:p.x+w/2,back:p.z-d/2,front:p.z+d/2,
+    height:p.itemId==='cabinet' ? .677 : .773,name:item.title}
+}
+export function surfaces(home:HomeState) {
+  return [...kitchen,...home.furniture.map(p=>topOf(home,p)).filter(s=>s!==undefined)]
+}
+function contains(s:Surface,p:Placement,w:number,d:number) {
+  return p.x-w/2>=s.left-1e-6 && p.x+w/2<=s.right+1e-6 &&
+    p.z-d/2>=s.back-1e-6 && p.z+d/2<=s.front+1e-6
+}
+export function supportingSurface(home:HomeState,p:Placement) {
+  if(!portable(p.itemId)) return
+  const [w,d]=footprint(home.items.find(i=>i.id===p.itemId)!,p.rotation)
+  return surfaces(home).find(s=>contains(s,p,w,d))
+}
+export function surfaceName(home:HomeState,p:Placement) {
+  const support=supportingSurface(home,p)
+  if(support===kitchen[1] && p.z>=1.53 && p.z<=2.11) return '灶台'
+  return support?.name ?? '地面'
+}
+export function elevation(home:HomeState,p:Placement) {
+  const support=supportingSurface(home,p)
+  if(!support) return 0
+  const [w,d]=footprint(home.items.find(i=>i.id===p.itemId)!,p.rotation)
+  return support===kitchen[1] && Math.abs(p.z-1.82)<.291+d/2 && Math.abs(p.x+3.142)<.243+w/2
+    ? .933 : support.height
+}
+export function onSurface(s:Surface,item:Item,p:Placement,x:number,z:number) {
+  const [w,d]=footprint(item,p.rotation)
+  if(w>s.right-s.left+1e-6 || d>s.front-s.back+1e-6) return
+  return {...p,x:snap(x,s.left+w/2,s.right-w/2),z:snap(z,s.back+d/2,s.front-d/2)}
+}
+
+export function nextSurface(home:HomeState,item:Item,p:Placement) {
+  const tops=surfaces(home)
+  const [w,d]=footprint(item,p.rotation)
+  const current=tops.find(s=>contains(s,p,w,d))
+  const targets=tops.flatMap(s=>{
+    const centers=s===kitchen[1] ? [1.2,1.82] : [(s.front+s.back)/2]
+    return centers.map(z=>({s,spot:onSurface(s,item,p,(s.left+s.right)/2,z)})).filter(t=>t.spot)
+  })
+  const index=targets.findIndex(({s,spot})=>s===current &&
+    (s!==kitchen[1] || (spot!.z<1.53)===(p.z<1.53)))
+  return targets[index+1]?.spot ?? vacantFloor(home,item,p)
+}
+
 export function fits(home:HomeState, draft:Placement) {
   const item = home.items.find(i=>i.id===draft.itemId)
   if (!item) return false
   const [w,d] = footprint(item,draft.rotation)
   const left = draft.x-w/2
   const back = draft.z-d/2
-  if (left < studio.kitchenEdge-1e-6 || (left < studio.bathRight-1e-6 && back < studio.bathFront-1e-6)) return false
+  if (left < studio.kitchenEdge-1e-6 && !(portable(item.id) && kitchen.some(s=>contains(s,draft,w,d)))) return false
+  if (left < studio.bathRight-1e-6 && back < studio.bathFront-1e-6) return false
   return !home.furniture.some(other=>{
     if (samePiece(draft,other) || layer(other.itemId)!==layer(item.id)) return false
     const model = home.items.find(i=>i.id===other.itemId)!
     const [ow,od] = footprint(model,other.rotation)
+    const support=portable(item.id) && topOf(home,other)
+    if(support && contains(support,draft,w,d)) return false
+    const movingTop=portable(model.id) && topOf(home,draft)
+    if(movingTop && contains(movingTop,other,ow,od)) return false
     return Math.abs(other.x-draft.x)<(ow+w)/2-1e-6 && Math.abs(other.z-draft.z)<(od+d)/2-1e-6
   })
 }
@@ -53,12 +115,16 @@ export function initialPlacement(home:HomeState, piece:OwnedItem) {
   if (current) return current
   const item = home.items.find(i=>i.id===piece.itemId)!
   const draft = {...piece,x:0,z:0,rotation:0}
+  return vacantFloor(home,item,draft)
+}
+
+function vacantFloor(home:HomeState,item:Item,draft:Placement) {
   const center = position(item,draft,0,0)
-  if (fits(home,center)) return center
+  if (!supportingSurface(home,center) && fits(home,center)) return center
   for (let z=-studio.depth/2-gridStep/2;z<=studio.depth/2+gridStep;z+=gridStep) {
     for (let x=studio.kitchenEdge;x<=studio.width/2+gridStep;x+=gridStep) {
       const candidate = position(item,draft,x,z)
-      if (fits(home,candidate)) return candidate
+      if (!supportingSurface(home,candidate) && fits(home,candidate)) return candidate
     }
   }
   return center
