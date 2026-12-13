@@ -1,6 +1,11 @@
 import * as T from 'three'
+import {wetDirt} from './WetDirt'
+import {dryDirt} from './DryDirt'
+import {zoneTasks,zones,dirtLevel} from './zones'
 import {createApartment} from './Apartment'
 import {createFurniture} from './Furniture'
+import {pickZone} from './picking'
+import type {Zone} from './zones'
 import {fits, footprint, position, samePiece, gridStep, studio, surfaces, elevation, portable, onSurface} from './layout'
 import type {HomeState, Placement} from '../api'
 
@@ -60,7 +65,7 @@ function illuminate(scene:T.Scene) {
   return sun
 }
 
-export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:Placement)=>void, controls:()=>HTMLDivElement|null) {
+export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:Placement)=>void, controls:()=>HTMLDivElement|null, onZone:(zone:Zone)=>void) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
   renderer.shadowMap.enabled=true
@@ -74,7 +79,28 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   const sun=illuminate(scene)
   const models=new Map<string,T.Group>()
   const pieces=new T.Group()
-  scene.add(pieces)
+  const dirt=new T.Group()
+  scene.add(pieces,dirt)
+  let dirtKey=''
+  function refreshDirt(now:number) {
+    const groups=zoneTasks(home)
+    const levels=zones.map(zone=>dirtLevel(groups[zone],now))
+    const key=JSON.stringify([levels,home.furniture])
+    if(key!==dirtKey) {
+      dispose(dirt)
+      dirt.clear()
+      zones.forEach((zone,i)=>{
+        const level=levels[i]
+        if(!level) return
+        const group=zone==='kitchen'||zone==='bathroom'?wetDirt(zone,level):dryDirt(zone,level,home)
+        group.userData.zone=zone
+        dirt.add(group)
+      })
+      dirtKey=key
+    }
+    const mirror=dirt.getObjectByName('wall-north')
+    if(mirror) mirror.visible=quadrant===0 || quadrant===1
+  }
   const marker=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({transparent:true,opacity:.58,depthWrite:false}))
   marker.rotation.x=-Math.PI/2
   const grid=createGrid()
@@ -132,6 +158,7 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     if(lastTick) elapsed+=(now-lastTick)/1000
     lastTick=now
     sun.intensity=apartment.daylight(elapsed)
+    for(const group of dirt.children) group.userData.animate?.(elapsed)
     scheduleFrame()
     ambientTimer=window.setTimeout(animate,80)
   }
@@ -160,7 +187,7 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   })
   resize.observe(canvas)
 
-  function update(next:HomeState, editing:Placement|null, busy:boolean) {
+  function update(next:HomeState, editing:Placement|null, busy:boolean, now=Date.now()) {
     if (editing?.itemId==='wall-print' && !draft) {
       quadrant=2
       pan.set(0,0,0)
@@ -168,6 +195,7 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     }
     home=next
     draft=editing
+    refreshDirt(now)
     animate()
     locked=busy
     pieces.clear()
@@ -224,6 +252,15 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   let origin=new T.Vector2()
   let dragging=false
   let pinch=false
+  let pendingZone:Zone|undefined
+  function clickZone() {
+    // Open after the native click so it cannot land on the new backdrop.
+    if(pendingZone && !draft && !locked) onZone(pendingZone)
+    pendingZone=undefined
+  }
+  let canTap=false
+  let pressedAt=0
+  const longPressMs=420
   let timer=0
   const grip=new T.Vector3()
   function setGrip(piece:Placement,hit:T.Vector3) {
@@ -233,22 +270,26 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   function down(event:PointerEvent) {
     if(event.button!==0) return
     canvas.setPointerCapture(event.pointerId)
+    pendingZone=undefined
     origin=point(event)
     pointers.set(event.pointerId,origin)
     window.clearTimeout(timer)
     pinch=pointers.size>1
+    canTap=!pinch && !draft && !locked
+    pressedAt=event.timeStamp
     if(pinch) return
     const hit=cast(origin)
-    const picked=ray.intersectObjects(pieces.children,true)[0]?.object.parent?.userData.placement as Placement|undefined
+    const picked=ray.intersectObjects(pieces.children.filter(p=>p.visible),true)[0]?.object.parent?.userData.placement as Placement|undefined
     dragging=!!draft && !locked
     grip.set(0,0,0)
     if(dragging && draft && picked && samePiece(picked,draft)) setGrip(draft,hit)
     if(!draft && picked && !locked) {
       timer=window.setTimeout(()=>{
+        canTap=false
         dragging=true
         setGrip(picked,hit)
         select(picked)
-      },420)
+      },longPressMs)
     }
   }
   function place(p:T.Vector2) {
@@ -279,7 +320,12 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     if(!prev) return
     const next=point(event)
     pointers.set(event.pointerId,next)
-    if(next.distanceTo(origin)>5) window.clearTimeout(timer)
+    if(next.distanceTo(origin)>5) {
+      canTap=false
+      window.clearTimeout(timer)
+    }
+    // Touch jitter while tapping should not move the camera or the long-press grip.
+    if(canTap) return
     if(pinch) {
       const other=[...pointers.entries()].find(([id])=>id!==event.pointerId)?.[1]
       if(other) zoomBy(next.distanceTo(other)/Math.max(1,prev.distanceTo(other)))
@@ -293,21 +339,31 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
   function end(event:PointerEvent) {
     if (!pointers.delete(event.pointerId)) return
     window.clearTimeout(timer)
+    if(event.type==='pointerup' && canTap && !draft && !locked && !dragging && !pinch &&
+      event.timeStamp-pressedAt<longPressMs && point(event).distanceTo(origin)<=5) {
+      cast(point(event))
+      pendingZone=pickZone(ray,scene,home)
+    }
+    canTap=false
     if(event.type==='pointerup' && dragging && !pinch && (draft?.itemId!=='wall-print' || point(event).distanceTo(origin)>4)) place(point(event))
     if(!pointers.size) pinch=dragging=false
   }
   function wheel(event:WheelEvent) {
     event.preventDefault()
+    canTap=false
+    window.clearTimeout(timer)
     zoomBy(Math.exp(-event.deltaY*.0015))
   }
   function suppressMenu(event:Event) {
     event.preventDefault()
   }
   canvas.addEventListener('contextmenu',suppressMenu)
+  canvas.addEventListener('click',clickZone)
   canvas.addEventListener('pointerdown',down)
   canvas.addEventListener('pointermove',move)
   canvas.addEventListener('pointerup',end)
   canvas.addEventListener('pointercancel',end)
+  canvas.addEventListener('lostpointercapture',end)
   canvas.addEventListener('wheel',wheel,{passive:false})
   function destroy() {
     window.clearTimeout(ambientTimer)
@@ -317,10 +373,12 @@ export function startWorld(canvas:HTMLCanvasElement, home:HomeState, select:(p:P
     window.clearTimeout(timer)
     resize.disconnect()
     canvas.removeEventListener('contextmenu',suppressMenu)
+    canvas.removeEventListener('click',clickZone)
     canvas.removeEventListener('pointerdown',down)
     canvas.removeEventListener('pointermove',move)
     canvas.removeEventListener('pointerup',end)
     canvas.removeEventListener('pointercancel',end)
+    canvas.removeEventListener('lostpointercapture',end)
     canvas.removeEventListener('wheel',wheel)
     pieces.clear()
     models.forEach(dispose)

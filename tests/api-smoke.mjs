@@ -140,6 +140,7 @@ async function run() {
   assert.equal(beforeJoin.household.name, householdName);
   assert.equal(task.creatorId, beforeA.profile.id);
   assert.equal(task.dueDate, dueDate);
+  assert.ok(Number.isFinite(Date.parse(task.publishedAt)));
   assert.equal(task.status, "open");
   assert.equal(task.roomId, room.id);
   assert.equal(task.description, templateDescription);

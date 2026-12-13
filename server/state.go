@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -40,20 +41,21 @@ type templateView struct {
 	Background         string  `json:"background"`
 }
 type taskView struct {
-	ID                     string  `json:"id"`
-	Title                  string  `json:"title"`
-	Estimate               int     `json:"estimate"`
-	DueDate                string  `json:"dueDate"`
-	Status                 string  `json:"status"`
-	CreatorID              string  `json:"creatorId"`
-	AutomaticallyPublished bool    `json:"automaticallyPublished"`
-	Urgent                 bool    `json:"urgent"`
-	AssigneeID             *string `json:"assigneeId"`
-	Minutes                *int    `json:"minutes"`
-	RoomID                 *string `json:"roomId"`
-	Description            string  `json:"description"`
-	Icon                   string  `json:"icon"`
-	Background             string  `json:"background"`
+	PublishedAt            time.Time `json:"publishedAt"`
+	ID                     string    `json:"id"`
+	Title                  string    `json:"title"`
+	Estimate               int       `json:"estimate"`
+	DueDate                string    `json:"dueDate"`
+	Status                 string    `json:"status"`
+	CreatorID              string    `json:"creatorId"`
+	AutomaticallyPublished bool      `json:"automaticallyPublished"`
+	Urgent                 bool      `json:"urgent"`
+	AssigneeID             *string   `json:"assigneeId"`
+	Minutes                *int      `json:"minutes"`
+	RoomID                 *string   `json:"roomId"`
+	Description            string    `json:"description"`
+	Icon                   string    `json:"icon"`
+	Background             string    `json:"background"`
 }
 type itemView struct {
 	ID    string  `json:"id"`
@@ -158,9 +160,9 @@ func (s *server) state(ctx context.Context, current user) (stateView, error) {
 	queueRows(batch, &result.Tasks, func(row pgx.CollectableRow) (taskView, error) {
 		var value taskView
 		err := row.Scan(&value.ID, &value.Title, &value.Estimate, &value.DueDate, &value.Status, &value.CreatorID, &value.AssigneeID, &value.Minutes,
-			&value.RoomID, &value.Description, &value.Icon, &value.Background, &value.AutomaticallyPublished, &value.Urgent)
+			&value.RoomID, &value.Description, &value.Icon, &value.Background, &value.AutomaticallyPublished, &value.Urgent, &value.PublishedAt)
 		return value, err
-	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background,automatically_published,urgent
+	}, `SELECT id::text,title,estimate,to_char(due_date,'YYYY-MM-DD'),status,creator_id::text,assignee_id::text,minutes,room_id::text,description,icon,background,automatically_published,urgent,published_at
  FROM tasks WHERE household_id=$1 ORDER BY due_date,id`, household)
 	queueRows(batch, &result.Rewards, func(row pgx.CollectableRow) (rewardView, error) {
 		var value rewardView

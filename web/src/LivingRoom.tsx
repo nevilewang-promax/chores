@@ -1,5 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import type {Action, HomeState, OwnedItem, Placement} from './api'
+import {ZoneSheet} from './ZoneSheet'
+import type {Zone} from './studio/zones'
 import {Sheet} from './Sheet'
 import {fits, initialPlacement, position, samePiece, portable, supportingSurface, surfaceName, nextSurface, onSurface, gridStep} from './studio/layout'
 import {startWorld, thumbnails} from './studio/World'
@@ -24,6 +26,12 @@ type Props = {state:HomeState;run:Action;busy:boolean;error:string}
 let previews:Record<string,string> = {}
 
 export function LivingRoom({state,run,busy,error}:Props) {
+  const [zone,setZone]=useState<Zone|'all'|null>(null)
+  const [minute,setMinute]=useState(0)
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setMinute(value=>value+1),60000)
+    return ()=>window.clearInterval(timer)
+  },[])
   const [panel,setPanel]=useState<'shop'|'stock'|null>(null)
   const [draft,setDraft]=useState<Placement|null>(null)
   const [unavailable,setUnavailable]=useState(false)
@@ -33,14 +41,14 @@ export function LivingRoom({state,run,busy,error}:Props) {
   const initial=useRef(state)
   useEffect(()=>{
     try {
-      world.current=startWorld(canvas.current!,initial.current,setDraft,()=>controls.current)
+      world.current=startWorld(canvas.current!,initial.current,setDraft,()=>controls.current,setZone)
     } catch (reason) {
       console.error(reason)
       setUnavailable(true)
     }
     return ()=>{world.current?.destroy();world.current=null}
   },[])
-  useEffect(()=>{world.current?.update(state,draft,busy)},[state,draft,busy])
+  useEffect(()=>{world.current?.update(state,draft,busy)},[state,draft,busy,minute])
 
   const selected=state.items.find(i=>i.id===draft?.itemId)
   const valid=draft && fits(state,draft)
@@ -110,6 +118,8 @@ export function LivingRoom({state,run,busy,error}:Props) {
         <Icon name="confirm"/>
       </button>
     </div>}
+    {!draft && <button className="zone-open" onClick={()=>setZone('all')}>区域任务</button>}
+    {zone && <ZoneSheet {...{state,run,busy,error,zone,setZone}}/>}
     {panel && <Sheet label={panel==='stock'?'家庭仓库':'家具商店'} close={()=>setPanel(null)}>
       <div className="section-head"><h2>{panel==='stock'?'家庭仓库':'家具商店'}</h2><span className="balance">◈ {state.profile.balance} 金币</span></div>
       {error && <p role="alert" className="error">{error}</p>}

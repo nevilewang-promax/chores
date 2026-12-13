@@ -72,3 +72,17 @@
   .camera-controls{flex-direction:row;bottom:12px}
   .studio:has(.placement-controls) .camera-controls{top:12px;bottom:auto}
 }
+
+.studio .zone-open{position:absolute;bottom:24px;left:16px;border-radius:24px;color:#344937;background:#fffdf4f2;box-shadow:0 4px 18px #58422614;font-size:.88rem}
+.zone-list{display:grid;gap:6px;margin-top:16px}
+.zone-list button{display:flex;align-items:center;gap:14px;background:#f6f4ec;color:#334535;padding:12px 16px}
+.zone-list strong{margin-right:auto}
+.zone-list span{font-size:.83rem;color:#467353}
+.zone-list [data-level="1"]{color:#816129}
+.zone-list [data-level="2"]{color:#a25422}
+.zone-list [data-level="3"]{color:#ac402e}
+.zone-tasks{padding:0;list-style:none}
+.zone-tasks li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #e6e1d7;padding:14px 0;overflow-wrap:anywhere}
+.zone-tasks li>div{flex:1;min-width:9rem}
+.zone-tasks li>span{font-size:.85rem;color:#58745b}
+.zone-tasks form{width:100%;display:grid;gap:12px}
